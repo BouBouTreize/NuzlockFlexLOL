@@ -19,7 +19,7 @@ export class FailoverRiot {
   #toBackup = new Map();
   #toPrimary = new Map();
 
-  /** riotIdOf et puuidOf cherchent dans les comptes et les runs déjà enregistrés. */
+  /** riotIdOf et puuidOf cherchent dans les comptes et les runs déjà enregistrés (éventuellement en asynchrone). */
   constructor(primary, backup, { riotIdOf, puuidOf, now = Date.now }) {
     this.#primary = primary;
     this.#backup = backup;
@@ -47,7 +47,7 @@ export class FailoverRiot {
 
   async #translate(region, puuid) {
     if (!this.#toBackup.has(puuid)) {
-      const riotId = this.#riotIdOf(puuid);
+      const riotId = await this.#riotIdOf(puuid);
       if (!riotId) throw new RiotError('Joueur inconnu de la clé de secours.', 502);
       const account = await this.#backup.getAccount(region, ...riotId.split('#'));
       this.#toBackup.set(puuid, account.puuid);
@@ -59,13 +59,13 @@ export class FailoverRiot {
   getAccount(region, gameName, tagLine) {
     return this.#try(
       () => this.#primary.getAccount(region, gameName, tagLine),
-      () => {
+      async () => {
         // Un nouveau joueur ne peut pas être enregistré : son PUUID serait inutilisable ensuite.
-        const known = this.#puuidOf(`${gameName}#${tagLine}`);
+        const known = await this.#puuidOf(`${gameName}#${tagLine}`);
         if (!known) {
           throw new RiotError('Clé Riot principale indisponible : impossible d’ajouter un nouveau Riot ID pour le moment.', 503);
         }
-        const [name, tag] = this.#riotIdOf(known).split('#');
+        const [name, tag] = (await this.#riotIdOf(known)).split('#');
         return { puuid: known, gameName: name, tagLine: tag };
       },
     );

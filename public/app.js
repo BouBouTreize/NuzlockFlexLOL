@@ -2,7 +2,8 @@ const app = document.querySelector('#app');
 const STARTERS = 3;
 let config;
 let champions;
-let stream;
+let timer;
+const REFRESH_MS = 10_000;
 let run;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -439,10 +440,34 @@ dialogContent.addEventListener('click', async (e) => {
   }
 });
 
+// ---------- Suivi ----------
+
+/** Redemande la run tant que sa page est affichée ; c'est aussi ce qui déclenche la recherche de parties. */
+function follow(id) {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    if (run?.id !== id) return;
+    if (!document.hidden) {
+      try {
+        const next = await api(`/runs/${id}`);
+        // Une réponse partie avant ta dernière action ne doit pas l'écraser.
+        if (run?.id !== id) return;
+        if (next.version >= run.version && JSON.stringify(next) !== JSON.stringify(run)) {
+          run = next;
+          renderRun();
+        }
+      } catch {
+        // Coupure passagère : nouvel essai au prochain tour.
+      }
+    }
+    if (run?.id === id) follow(id);
+  }, REFRESH_MS);
+}
+
 // ---------- Navigation ----------
 
 async function route() {
-  stream?.close();
+  clearTimeout(timer);
   document.querySelector('#box-dialog').close();
   run = null;
   if (!config.user) return authPage();
@@ -456,8 +481,7 @@ async function route() {
     if (!id) return home();
     run = await api(`/runs/${id}`);
     renderRun();
-    stream = new EventSource(`/api/runs/${id}/events`);
-    stream.onmessage = (e) => { run = JSON.parse(e.data); renderRun(); };
+    follow(id);
   } catch (err) {
     app.innerHTML = `<p class="banner error">${esc(err.message)}</p><p><a href="#/">Retour à l’accueil</a></p>`;
   }

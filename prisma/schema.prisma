@@ -1,0 +1,69 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Connexion directe (sans pooler), utilisée par les migrations.
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id           String    @id
+  username     String
+  /// Identifiant en minuscules : l'unicité ignore la casse.
+  usernameKey  String    @unique
+  salt         String
+  hash         String
+  riotPuuid    String?   @unique
+  riotId       String?
+  riotRegion   String?
+  sessions     Session[]
+}
+
+model Session {
+  /// Empreinte du jeton : le jeton lui-même n'est jamais enregistré.
+  hash    String   @id
+  userId  String
+  expires DateTime
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Run {
+  id           String      @id
+  status       String
+  createdAt    DateTime
+  /// Incrémentée à chaque écriture, pour détecter les modifications simultanées.
+  version      Int         @default(0)
+  /// État complet du jeu, manipulé par src/game.js.
+  data         Json
+  checkedAt    DateTime?
+  syncError    String?
+  syncBackup   Boolean     @default(false)
+  /// Verrou temporaire : une seule synchro à la fois par run.
+  syncingUntil DateTime?
+  players      RunPlayer[]
+
+  @@index([status, checkedAt])
+}
+
+model RunPlayer {
+  runId  String
+  seat   Int
+  puuid  String
+  riotId String
+  run    Run    @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, seat])
+  @@index([puuid])
+}
+
+/// Compteurs des essais répétés (mots de passe, appels à Riot).
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+}

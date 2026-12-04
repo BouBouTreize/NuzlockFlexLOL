@@ -136,17 +136,39 @@ test('synchro : attend les LP, applique une seule fois, ignore les parties incom
   assert.ok(run.processed.includes('duo'));
 });
 
+/** Base en mémoire, limitée à ce qu'utilisent les comptes. */
+function fakeDb() {
+  const users = [];
+  const sessions = new Map();
+  return {
+    users,
+    sessions,
+    findUserByName: async (name) => users.find((u) => u.username.toLowerCase() === name.toLowerCase()) ?? null,
+    async createUser(user) {
+      if (await this.findUserByName(user.username)) return false;
+      users.push(user);
+      return true;
+    },
+    addSession: async (userId, hash, expires) => { sessions.set(hash, { userId, expires }); },
+    findUserBySession: async (hash, now) => {
+      const session = sessions.get(hash);
+      return session && session.expires > now ? users.find((u) => u.id === session.userId) : null;
+    },
+  };
+}
+
 test('comptes : mot de passe, session et identifiant unique', async () => {
-  const users = new Map();
-  const user = await register(users, 'Alex', 'motdepasse');
-  await assert.rejects(register(users, 'alex', 'motdepasse'));
-  await assert.rejects(login(users, 'Alex', 'mauvais-mdp'));
-  assert.equal(await login(users, 'alex', 'motdepasse'), user);
-  const token = openSession(user, 0);
-  assert.equal(findSession(users, token, 1), user);
-  assert.equal(findSession(users, 'autre', 1), null);
-  assert.equal(findSession(users, token, Number.MAX_SAFE_INTEGER), null);
-  assert.ok(!JSON.stringify(user).includes(token) && !JSON.stringify(user).includes('motdepasse'));
+  const db = fakeDb();
+  const user = await register(db, 'Alex', 'motdepasse');
+  await assert.rejects(register(db, 'alex', 'motdepasse'));
+  await assert.rejects(login(db, 'Alex', 'mauvais-mdp'));
+  assert.equal(await login(db, 'alex', 'motdepasse'), user);
+  const token = await openSession(db, user, 0);
+  assert.equal(await findSession(db, token, 1), user);
+  assert.equal(await findSession(db, 'autre', 1), null);
+  assert.equal(await findSession(db, token, Number.MAX_SAFE_INTEGER), null);
+  const stored = JSON.stringify([db.users, [...db.sessions]]);
+  assert.ok(!stored.includes(token) && !stored.includes('motdepasse'));
 });
 
 test('accès : bourse et roulette privées, abandon réservé au créateur', () => {

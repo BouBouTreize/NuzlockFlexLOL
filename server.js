@@ -1,97 +1,83 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PrismaClient } from '@prisma/client';
 import { canManage, seatOf, viewFor } from './src/access.js';
-import { AuthError, closeSession, findSession, limiter, login, openSession, register, riotOwner, SESSION_MS } from './src/auth.js';
+import { AuthError, closeSession, findSession, limiter, login, openSession, register, SESSION_MS } from './src/auth.js';
 import { loadChampions } from './src/champions.js';
 import { DemoRiot } from './src/demo.js';
 import { FailoverRiot } from './src/failover.js';
-import { abandonRun, buyChampion, createRun, currentStageIndex, GameError, migrateRun, openBox, pickFromBox, pickStarter, spinRoulette, STARTERS } from './src/game.js';
+import { abandonRun, buyChampion, createRun, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, spinRoulette, STARTERS } from './src/game.js';
 import { toSnapshot } from './src/lp.js';
 import { REGIONS, RiotClient, RiotError } from './src/riot.js';
-import { Store } from './src/store.js';
+import { ConflictError, Db } from './src/store.js';
 import { syncRun } from './src/sync.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(join(root, '.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 
 const DEMO = process.env.DEMO === '1';
+const VERCEL = Boolean(process.env.VERCEL);
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const POLL_MS = Math.max(15, Number(process.env.POLL_SECONDS) || 30) * 1000;
 
-if (!DEMO && !process.env.API_RIOT) {
-  console.error('API_RIOT manquant dans .env (ou lance « npm run demo »).');
-  process.exit(1);
-}
+// La démo écrit dans sa propre base, pour ne pas mêler les comptes fictifs aux vrais.
+const databaseUrl = DEMO ? process.env.DEMO_DATABASE_URL : process.env.DATABASE_URL;
+const missing = [!databaseUrl && (DEMO ? 'DEMO_DATABASE_URL' : 'DATABASE_URL'), !DEMO && !process.env.API_RIOT && 'API_RIOT'].filter(Boolean);
+if (missing.length) throw new Error(`Variables manquantes (.env ou hébergeur) : ${missing.join(', ')}`);
 
-const dataDir = process.env.DATA_DIR || join(root, 'data');
+const db = new Db(new PrismaClient({ datasourceUrl: databaseUrl }));
+// Sur Vercel, seul le dossier temporaire est accessible en écriture : il ne sert qu'au cache des champions.
+const dataDir = process.env.DATA_DIR || (VERCEL ? join(tmpdir(), 'nuzlocke') : join(root, 'data'));
 let riot = DEMO ? new DemoRiot() : new RiotClient(process.env.API_RIOT.trim());
 const champions = await loadChampions(dataDir);
 const championIds = champions.list.map((c) => c.id);
 const championRegions = Object.fromEntries(champions.list.map((c) => [c.id, c.region]));
-const store = new Store(dataDir, DEMO ? 'runs-demo.json' : 'runs.json');
-store.items.forEach(migrateRun);
-const accounts = new Store(dataDir, DEMO ? 'users-demo.json' : 'users.json');
-const users = accounts.items;
 
 if (!DEMO && process.env.API_RIOT2?.trim()) {
-  // Comptes Riot déjà connus du site, pour traduire les identifiants vers la clé de secours.
-  const known = () => [
-    ...[...users.values()].flatMap((u) => (u.riot ? [u.riot] : [])),
-    ...[...store.items.values()].flatMap((r) => r.players),
-  ];
+  // Les comptes Riot déjà connus du site servent à traduire les identifiants vers la clé de secours.
   riot = new FailoverRiot(riot, new RiotClient(process.env.API_RIOT2.trim()), {
-    riotIdOf: (puuid) => known().find((p) => p.puuid === puuid)?.riotId,
-    puuidOf: (riotId) => known().find((p) => p.riotId.toLowerCase() === riotId.toLowerCase())?.puuid,
+    riotIdOf: (puuid) => db.riotIdOf(puuid),
+    puuidOf: (riotId) => db.puuidOf(riotId),
   });
 }
-const loginLimit = limiter(10, 15 * 60_000);
-const registerLimit = limiter(20, 3_600_000);
-const riotLimit = limiter(10, 60_000);
+const loginLimit = limiter(db, 'login', 10, 15 * 60_000);
+const registerLimit = limiter(db, 'register', 20, 3_600_000);
+const riotLimit = limiter(db, 'riot', 10, 60_000);
 
-const listeners = new Map(); // runId -> Set de { res, token }
-const status = new Map(); // runId -> { checkedAt, error }
-const syncing = new Map(); // runId -> Promise
-
-const view = (run, user) => viewFor(run, user, (puuid) => Boolean(riotOwner(users, puuid)),
-  status.has(run.id) ? { ...status.get(run.id), backup: riot.usingBackup === true } : null);
-
-function broadcast(run) {
-  for (const { res, token } of listeners.get(run.id) ?? []) {
-    // Chaque joueur reçoit sa propre vue ; une session fermée ne reçoit plus rien.
-    const user = findSession(users, token);
-    if (!user || seatOf(run, user) === -1) res.end();
-    else res.write(`data: ${JSON.stringify(view(run, user))}\n\n`);
-  }
+async function view({ run, version, sync: state }, user) {
+  const registered = await db.registeredPuuids(run.players.map((p) => p.puuid));
+  return { ...viewFor(run, user, (puuid) => registered.has(puuid), state), version };
 }
 
-function sync(run) {
-  if (!syncing.has(run.id)) {
-    const task = (async () => {
-      try {
-        const changed = await syncRun(run, riot);
-        if (changed) store.save();
-        status.set(run.id, { checkedAt: Date.now(), error: null });
-      } catch (e) {
-        console.error(`Synchro ${run.id} :`, e.message);
-        store.save(); // des parties ont pu être appliquées avant l'erreur
-        status.set(run.id, { checkedAt: Date.now(), error: e instanceof RiotError ? e.message : 'API Riot injoignable.' });
-      } finally {
-        syncing.delete(run.id);
-        broadcast(run);
-      }
-    })();
-    syncing.set(run.id, task);
+/** Vérifie les nouvelles parties d'une run, si la dernière vérification date d'au moins minAge. */
+const sync = (id, minAge = POLL_MS) => db.syncRun(id, minAge, async (run) => {
+  const before = JSON.stringify(run);
+  let error = null;
+  try {
+    await syncRun(run, riot);
+  } catch (e) {
+    console.error(`Synchro ${id} :`, e.message);
+    error = e instanceof RiotError ? e.message : 'API Riot injoignable.';
   }
-  return syncing.get(run.id);
+  // Des parties ont pu être appliquées avant une erreur.
+  return { changed: JSON.stringify(run) !== before, error, backup: riot.usingBackup === true };
+});
+
+/** Synchronise toutes les runs en cours, dans la limite du temps donné. */
+async function syncAll(budget = Infinity) {
+  const start = Date.now();
+  for (const id of await db.activeRunIds()) {
+    if (Date.now() - start > budget) break;
+    await sync(id);
+  }
 }
 
 async function poll() {
-  for (const run of store.items.values()) {
-    if (run.status === 'active') await sync(run);
-  }
+  try { await syncAll(); } catch (e) { console.error('Synchro :', e.message); }
   setTimeout(poll, POLL_MS);
 }
 
@@ -154,58 +140,57 @@ const profile = (user) => user && {
   riot: user.riot && { riotId: user.riot.riotId, region: user.riot.region },
 };
 
-function requireFree(puuid, user) {
-  const owner = riotOwner(users, puuid);
-  if (owner && owner !== user) throw new AuthError('Ce compte Riot est déjà associé à un autre compte.', 409);
-}
-
 async function authApi(req, res, path) {
   const input = await body(req);
   if (path === '/api/register' || path === '/api/login') {
-    const ip = req.socket.remoteAddress;
+    // Sur Vercel, l'adresse du visiteur est transmise par le proxy.
+    const ip = (VERCEL && req.headers['x-forwarded-for']?.split(',')[0].trim()) || req.socket.remoteAddress;
     let user;
     if (path === '/api/register') {
-      registerLimit(ip);
-      user = await register(users, input.username, input.password);
+      await registerLimit(ip);
+      user = await register(db, input.username, input.password);
     } else {
-      loginLimit(`${ip} ${String(input.username).toLowerCase()}`);
-      user = await login(users, input.username, input.password);
+      await loginLimit(`${ip} ${String(input.username).toLowerCase().slice(0, 40)}`);
+      user = await login(db, input.username, input.password);
     }
-    const token = openSession(user);
-    accounts.save();
+    const token = await openSession(db, user);
     return send(res, 200, { user: profile(user) }, { 'Set-Cookie': sessionCookie(req, token, SESSION_MS / 1000) });
   }
 
   const token = readToken(req);
-  const user = findSession(users, token);
+  const user = await findSession(db, token);
   if (!user) throw new AuthError('Connecte-toi.', 401);
 
   if (path === '/api/logout') {
-    closeSession(user, token);
-    accounts.save();
+    await closeSession(db, user, token);
     return send(res, 200, {}, { 'Set-Cookie': sessionCookie(req, '', 0) });
   }
   if (path === '/api/riot/link') {
-    riotLimit(user.id);
+    await riotLimit(user.id);
     const { region } = input;
     if (!Object.hasOwn(REGIONS, region)) throw new GameError('Région inconnue.');
     const account = await riot.getAccount(region, ...parseRiotId(input.riotId));
-    requireFree(account.puuid, user);
     user.riot = { puuid: account.puuid, riotId: `${account.gameName}#${account.tagLine}`, region };
   } else if (path === '/api/riot/unlink') {
     user.riot = null;
   } else {
     return send(res, 404, { error: 'Introuvable.' });
   }
-  accounts.save();
-  // Les places des runs affichent qui est inscrit.
-  for (const run of store.items.values()) broadcast(run);
+  if (!await db.setRiot(user.id, user.riot)) throw new AuthError('Ce compte Riot est déjà associé à un autre compte.', 409);
   send(res, 200, { user: profile(user) });
 }
 
+/** Appel d'un planificateur externe : synchronise les runs même quand personne n'a le site ouvert. */
+async function cron(req, res) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.authorization !== `Bearer ${secret}`) return send(res, 404, { error: 'Introuvable.' });
+  await syncAll(50_000);
+  send(res, 200, { ok: true });
+}
+
 async function api(req, res, path) {
-  const token = readToken(req);
-  const user = findSession(users, token);
+  if (req.method === 'GET' && path === '/api/cron') return cron(req, res);
+  const user = await findSession(db, readToken(req));
 
   if (req.method === 'GET' && path === '/api/config') {
     return send(res, 200, {
@@ -222,7 +207,7 @@ async function api(req, res, path) {
 
   if (path === '/api/runs') {
     if (req.method === 'GET') {
-      const runs = [...store.items.values()].filter((r) => seatOf(r, user) !== -1).sort((a, b) => b.createdAt - a.createdAt);
+      const runs = await db.listRuns(user.riot.puuid);
       return send(res, 200, runs.map((r) => ({
         id: r.id, name: r.name, status: r.status, wins: r.wins, losses: r.losses, createdAt: r.createdAt,
         stage: r.stages[currentStageIndex(r)]?.name ?? null,
@@ -232,73 +217,79 @@ async function api(req, res, path) {
     }
     if (req.method === 'POST') {
       const input = await body(req);
-      riotLimit(user.id);
+      await riotLimit(user.id);
       const run = await newRun(input, user);
-      store.items.set(run.id, run);
-      store.save();
+      await db.createRun(run);
       return send(res, 201, { id: run.id });
     }
   }
 
   const [, id, action] = /^\/api\/runs\/([\w-]+)(?:\/(\w+))?$/.exec(path) ?? [];
-  const run = store.items.get(id);
+  let entry = id ? await db.getRun(id) : null;
   // Une run n'existe que pour ses cinq joueurs.
-  const seat = run ? seatOf(run, user) : -1;
+  const seat = entry ? seatOf(entry.run, user) : -1;
   if (seat === -1) return send(res, 404, { error: 'Run introuvable, ou tu n’en fais pas partie.' });
 
-  if (req.method === 'GET' && !action) return send(res, 200, view(run, user));
-  if (req.method === 'GET' && action === 'events') {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    res.write(`data: ${JSON.stringify(view(run, user))}\n\n`);
-    const set = listeners.get(id) ?? listeners.set(id, new Set()).get(id);
-    const listener = { res, token };
-    set.add(listener);
-    const heartbeat = setInterval(() => res.write(': ping\n\n'), 25_000);
-    res.on('close', () => { clearInterval(heartbeat); set.delete(listener); });
-    return;
+  if (req.method === 'GET' && !action) {
+    // Le navigateur interroge cette route régulièrement : c'est elle qui fait avancer le suivi.
+    if (entry.run.status === 'active') {
+      await sync(id);
+      entry = await db.getRun(id);
+    }
+    return send(res, 200, await view(entry, user));
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'Méthode non autorisée.' });
 
   // La place vient toujours de la session, jamais de la requête.
   const input = await body(req);
   let result = {};
-  if (action === 'spin') {
-    result = { offer: spinRoulette(run, seat, championIds) };
-  } else if (action === 'pick') {
+  if (action === 'refresh') {
+    await sync(id, 10_000);
+  } else if (action === 'simulate' && DEMO) {
+    if (entry.run.status !== 'active') throw new GameError('La run n’est pas en cours.');
+    await riot.simulate(entry.run, input.win === true);
+    await sync(id, 0);
+  } else {
+    const change = actions[action];
+    if (!change || (action === 'autodraft' && !DEMO)) return send(res, 404, { error: 'Introuvable.' });
+    if (action === 'abandon' && !canManage(entry.run, user)) return send(res, 403, { error: 'Seul le créateur peut abandonner la run.' });
+    result = await db.updateRun(id, (run) => change(run, seat, input));
+  }
+  send(res, 200, { ...result, run: await view(await db.getRun(id), user) });
+}
+
+/** Actions d'un joueur : chacune modifie la run et renvoie ce qu'il faut ajouter à la réponse. */
+const actions = {
+  spin: (run, seat) => ({ offer: spinRoulette(run, seat, championIds) }),
+  async pick(run, seat, input) {
     pickStarter(run, seat, input.championId);
     if (run.status === 'active') await snapshotAll(run);
-  } else if (action === 'box') {
-    result = { offer: openBox(run, seat, championIds, championRegions) };
-  } else if (action === 'boxpick') {
+    return {};
+  },
+  box: (run, seat) => ({ offer: openBox(run, seat, championIds, championRegions) }),
+  boxpick(run, seat, input) {
     pickFromBox(run, seat, input.championId);
-  } else if (action === 'buy') {
+    return {};
+  },
+  buy(run, seat, input) {
     buyChampion(run, seat, input.championId, championIds);
-  } else if (action === 'abandon') {
-    if (!canManage(run, user)) return send(res, 403, { error: 'Seul le créateur peut abandonner la run.' });
+    return {};
+  },
+  abandon(run) {
     abandonRun(run);
-  } else if (action === 'refresh') {
-    const last = status.get(id)?.checkedAt ?? 0;
-    if (Date.now() - last > 10_000) await sync(run);
-  } else if (action === 'autodraft' && DEMO) {
-    // Pour essayer seul : les starters des équipiers sont tirés automatiquement.
+    return {};
+  },
+  // Pour essayer seul : les starters des équipiers sont tirés automatiquement.
+  async autodraft(run, seat) {
     run.players.forEach((p, i) => {
       while (i !== seat && run.status === 'draft' && p.champions.length < STARTERS) {
         pickStarter(run, i, spinRoulette(run, i, championIds)[0]);
       }
     });
     if (run.status === 'active') await snapshotAll(run);
-  } else if (action === 'simulate' && DEMO) {
-    if (run.status !== 'active') throw new GameError('La run n’est pas en cours.');
-    await riot.simulate(run, input.win === true);
-    await syncing.get(id);
-    await sync(run);
-  } else {
-    return send(res, 404, { error: 'Introuvable.' });
-  }
-  store.save();
-  broadcast(run);
-  send(res, 200, { ...result, run: view(run, user) });
-}
+    return {};
+  },
+};
 
 /** Point de départ des LP pris à la fin de la draft ; en cas d'échec on garde celui de la création. */
 async function snapshotAll(run) {
@@ -311,13 +302,14 @@ async function snapshotAll(run) {
   }
 }
 
+// Chemins écrits en toutes lettres pour que Vercel embarque les fichiers.
 const FILES = {
-  '/': ['index.html', 'text/html'],
-  '/app.js': ['app.js', 'text/javascript'],
-  '/style.css': ['style.css', 'text/css'],
+  '/': [new URL('./public/index.html', import.meta.url), 'text/html'],
+  '/app.js': [new URL('./public/app.js', import.meta.url), 'text/javascript'],
+  '/style.css': [new URL('./public/style.css', import.meta.url), 'text/css'],
 };
 
-createServer(async (req, res) => {
+export default async function handler(req, res) {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path.startsWith('/api/')) return await api(req, res, path);
@@ -331,16 +323,21 @@ createServer(async (req, res) => {
     const file = FILES[path];
     if (!file) return send(res, 404, { error: 'Introuvable.' });
     res.writeHead(200, { 'Content-Type': `${file[1]}; charset=utf-8` });
-    res.end(await readFile(join(root, 'public', file[0])));
+    res.end(await readFile(file[0]));
   } catch (e) {
-    const known = e instanceof GameError || e instanceof RiotError || e instanceof AuthError;
+    const known = [GameError, RiotError, AuthError, ConflictError].some((type) => e instanceof type);
     if (!known) console.error(e);
     if (res.headersSent) return res.end();
-    const code = e instanceof AuthError ? e.status : e instanceof GameError ? 400 : e.status === 404 ? 404 : known ? 502 : 500;
+    const code = e instanceof AuthError || e instanceof ConflictError ? e.status : e instanceof GameError ? 400 : e.status === 404 ? 404 : known ? 502 : 500;
     send(res, code,
       { error: known ? e.message : 'Erreur interne.' });
   }
-}).listen(PORT, HOST, () => {
-  console.log(`Nuzlocke Flex${DEMO ? ' (mode démo)' : ''} : http://localhost:${PORT}`);
-  poll();
-});
+}
+
+// En local ou sur un serveur classique : écoute HTTP et synchro en continu. Vercel appelle handler directement.
+if (!VERCEL) {
+  createServer(handler).listen(PORT, HOST, () => {
+    console.log(`Nuzlocke Flex${DEMO ? ' (mode démo)' : ''} : http://localhost:${PORT}`);
+    poll();
+  });
+}

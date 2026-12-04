@@ -15,9 +15,8 @@ export class AuthError extends Error {
 
 const sha = (token) => createHash('sha256').update(token).digest('hex');
 const hashPassword = async (password, salt) => (await derive(password, salt, 64)).toString('hex');
-const findByName = (users, name) => [...users.values()].find((u) => u.username.toLowerCase() === name.toLowerCase());
 
-export async function register(users, username, password) {
+export async function register(db, username, password) {
   if (typeof username !== 'string' || !/^[\w-]{3,20}$/.test(username)) {
     throw new AuthError('Identifiant : 3 à 20 lettres, chiffres, _ ou -.');
   }
@@ -26,15 +25,14 @@ export async function register(users, username, password) {
   }
   const salt = randomBytes(16).toString('hex');
   const hash = await hashPassword(password, salt);
-  // Vérifié après le hachage : deux inscriptions simultanées ne peuvent pas prendre le même nom.
-  if (findByName(users, username)) throw new AuthError('Cet identifiant est déjà pris.', 409);
-  const user = { id: randomUUID(), username, salt, hash, riot: null, sessions: [] };
-  users.set(user.id, user);
+  const user = { id: randomUUID(), username, salt, hash, riot: null };
+  // La base garantit que deux inscriptions simultanées ne prennent pas le même nom.
+  if (!await db.createUser(user)) throw new AuthError('Cet identifiant est déjà pris.', 409);
   return user;
 }
 
-export async function login(users, username, password) {
-  const user = typeof username === 'string' ? findByName(users, username) : null;
+export async function login(db, username, password) {
+  const user = typeof username === 'string' ? await db.findUserByName(username) : null;
   const given = await hashPassword(String(password).slice(0, 200), user?.salt ?? 'inconnu');
   if (!user || !timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(user.hash, 'hex'))) {
     throw new AuthError('Identifiant ou mot de passe incorrect.', 401);
@@ -43,31 +41,21 @@ export async function login(users, username, password) {
 }
 
 /** Seule l'empreinte du jeton est enregistrée. */
-export function openSession(user, now = Date.now()) {
+export async function openSession(db, user, now = Date.now()) {
   const token = randomBytes(32).toString('base64url');
-  user.sessions = [...user.sessions.filter((s) => s.expires > now), { hash: sha(token), expires: now + SESSION_MS }]
-    .slice(-MAX_SESSIONS);
+  await db.addSession(user.id, sha(token), now + SESSION_MS, MAX_SESSIONS);
   return token;
 }
 
-export function findSession(users, token, now = Date.now()) {
-  if (!token) return null;
-  const hash = sha(token);
-  return [...users.values()].find((u) => u.sessions.some((s) => s.hash === hash && s.expires > now)) ?? null;
+export async function findSession(db, token, now = Date.now()) {
+  return token ? db.findUserBySession(sha(token), now) : null;
 }
 
-export function closeSession(user, token) {
-  user.sessions = user.sessions.filter((s) => s.hash !== sha(token));
-}
-
-export const riotOwner = (users, puuid) => [...users.values()].find((u) => u.riot?.puuid === puuid) ?? null;
+export const closeSession = (db, user, token) => db.removeSession(user.id, sha(token));
 
 /** Limite les essais répétés (mots de passe, appels à Riot). */
-export function limiter(max, windowMs) {
-  const hits = new Map();
-  return (key, now = Date.now()) => {
-    const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (recent.length >= max) throw new AuthError('Trop d’essais, patiente un peu.', 429);
-    hits.set(key, [...recent, now]);
+export function limiter(db, name, max, windowMs) {
+  return async (key) => {
+    if (await db.hit(`${name} ${key}`, windowMs) > max) throw new AuthError('Trop d’essais, patiente un peu.', 429);
   };
 }

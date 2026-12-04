@@ -3,10 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.js",
     "demo": "DEMO=1 node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "postinstall": "prisma generate",
+    "vercel-build": "prisma migrate deploy",
+    "db:migrate": "prisma migrate deploy",
+    "db:import": "node scripts/import-json.js"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "prisma": "^6.19.3"
   }
 }

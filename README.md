@@ -4,24 +4,50 @@ Un Nuzlocke League of Legends à 5 en file Flex classée.
 
 ## Lancer
 
-Node 22 ou plus, aucune dépendance à installer.
+Node 22 ou plus et une base PostgreSQL.
 
 ```bash
-npm start      # vraie API Riot, clé dans .env : API_RIOT=RGAPI-...
-npm run demo   # sans Riot : comptes fictifs et boutons pour simuler les parties
+npm install
+cp .env.example .env     # puis remplir API_RIOT
+docker compose up -d     # PostgreSQL local
+npm run db:migrate       # crée les tables
+npm start
 npm test
 ```
 
 Puis ouvrir http://localhost:3000.
 
+Pour la démo (sans Riot : comptes fictifs et boutons pour simuler les parties), il faut une base séparée :
+
+```bash
+docker compose exec db createdb -U nuzlocke nuzlocke_demo
+DATABASE_URL=postgresql://nuzlocke:nuzlocke@localhost:5432/nuzlocke_demo DIRECT_URL=postgresql://nuzlocke:nuzlocke@localhost:5432/nuzlocke_demo npm run db:migrate
+npm run demo
+```
+
 | Variable (.env) | Défaut | Rôle |
 |---|---|---|
+| `DATABASE_URL` | | Base PostgreSQL (URL poolée en production) |
+| `DIRECT_URL` | | Connexion directe, pour les migrations (identique à `DATABASE_URL` en local) |
+| `DEMO_DATABASE_URL` | | Base utilisée par `npm run demo` |
 | `API_RIOT` | | Clé API Riot principale |
 | `API_RIOT2` | | Clé de secours (facultative) |
-| `PORT` | `3000` | Port du serveur |
-| `HOST` | `127.0.0.1` | `0.0.0.0` pour que d’autres machines accèdent au site |
-| `POLL_SECONDS` | `30` | Fréquence de vérification des parties (minimum 15) |
-| `DATA_DIR` | `data` | Dossier des comptes et des runs |
+| `CRON_SECRET` | | Protège `/api/cron` (facultatif) |
+| `PORT` | `3000` | Port du serveur (hors Vercel) |
+| `HOST` | `127.0.0.1` | `0.0.0.0` pour que d’autres machines accèdent au site (hors Vercel) |
+| `POLL_SECONDS` | `30` | Délai minimum entre deux vérifications d’une run (minimum 15) |
+| `DATA_DIR` | `data` | Cache de la liste des champions |
+
+## Déployer sur Vercel
+
+1. Créer une base PostgreSQL (par exemple Neon, depuis l’onglet *Storage* de Vercel).
+2. Dans *Settings → Environment Variables* : `DATABASE_URL` (URL poolée), `DIRECT_URL` (URL directe), `API_RIOT`, et au besoin `API_RIOT2` et `CRON_SECRET`.
+3. Créer les tables depuis sa machine : `DATABASE_URL="…" DIRECT_URL="…" npm run db:migrate`.
+4. Pousser le repo : Vercel redéploie.
+
+Pour reprendre les anciens fichiers `data/users.json` et `data/runs.json` : `DATABASE_URL="…" DIRECT_URL="…" npm run db:import`.
+
+Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ouverte. Pour suivre aussi quand personne ne regarde, faire appeler `GET /api/cron` chaque minute par un planificateur externe, avec l’en-tête `Authorization: Bearer <CRON_SECRET>`.
 
 ## Comptes
 
@@ -52,9 +78,9 @@ Si `API_RIOT2` est renseignée, elle prend le relais quand la clé principale es
 
 ## Limites
 
-- Riot ne signale pas les parties : le serveur interroge l’API régulièrement. Un résultat apparaît après la fin de la partie, avec le délai de publication de Riot.
+- Riot ne signale pas les parties : le site interroge l’API régulièrement. Un résultat apparaît après la fin de la partie, avec le délai de publication de Riot.
 - L’API ne donne pas les LP d’une partie : ils sont calculés en comparant le classement avant et après. En placements, ou si le calcul est impossible, le gain est de 20 LP, marqué « estimé ».
 - Une clé de développement Riot expire toutes les 24 h. Pour un usage durable, demander une clé « Personal » sur https://developer.riotgames.com.
 - Pas de récupération de mot de passe.
-- Le serveur parle en HTTP. Pour un accès par internet, le placer derrière un proxy HTTPS, sinon les mots de passe circulent en clair.
-- Les données sont stockées dans `data/`.
+- Hors Vercel, le serveur parle en HTTP. Pour un accès par internet, le placer derrière un proxy HTTPS, sinon les mots de passe circulent en clair.
+- Si plusieurs parties se terminent sans qu’aucune vérification ait eu lieu entre elles, leurs LP ne peuvent pas être séparés : certains gains sont estimés à 20 LP.
