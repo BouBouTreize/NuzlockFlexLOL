@@ -22,14 +22,19 @@ export async function loadChampions(dir) {
       version,
       list: Object.values(data).map((c) => ({ id: Number(c.key), slug: c.id, name: c.name })),
     };
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(cache, JSON.stringify(champions));
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(cache, JSON.stringify(champions));
+    } catch (e) {
+      // Le cache n'est qu'un secours : ne pas bloquer le site s'il ne peut pas être écrit.
+      console.warn(`Cache des champions non écrit : ${e.message}`);
+    }
     return withRegions(champions);
   } catch (e) {
     try {
       return withRegions(JSON.parse(readFileSync(cache, 'utf8')));
     } catch {
-      throw new Error(`Impossible de charger les champions : ${e.message}`);
+      throw new Error(`Impossible de charger les champions : ${e.message}${e.cause ? ` (${e.cause.code ?? e.cause.message})` : ''}`);
     }
   }
 }
