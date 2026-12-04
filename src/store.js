@@ -16,6 +16,7 @@ const toUser = (row) => row && {
   username: row.username,
   salt: row.salt,
   hash: row.hash,
+  admin: row.isAdmin,
   riot: row.riotPuuid ? { puuid: row.riotPuuid, riotId: row.riotId, region: row.riotRegion } : null,
 };
 
@@ -112,6 +113,25 @@ export class Db {
         "resetAt" = CASE WHEN r."resetAt" <= ${at}::timestamptz AT TIME ZONE 'UTC' THEN EXCLUDED."resetAt" ELSE r."resetAt" END
       RETURNING "count"`;
     return row.count;
+  }
+
+  // ---------- Administration ----------
+
+  async listUsers() {
+    const rows = await this.prisma.user.findMany({ orderBy: { usernameKey: 'asc' } });
+    const players = await this.prisma.runPlayer.findMany({ where: { puuid: { in: rows.flatMap((r) => r.riotPuuid ?? []) } } });
+    return rows.map((r) => ({ ...toUser(r), runs: players.filter((p) => p.puuid === r.riotPuuid).length }));
+  }
+
+  async findUserById(id) {
+    return toUser(await this.prisma.user.findUnique({ where: { id } }));
+  }
+
+  /** Les runs restent ; celles que ce compte avait créées deviennent gérables par tous leurs joueurs. */
+  async deleteUser(id) {
+    const owned = await this.prisma.run.findMany({ where: { data: { path: ['ownerId'], equals: id } }, select: { id: true } });
+    for (const run of owned) await this.updateRun(run.id, (state) => { delete state.ownerId; });
+    await this.prisma.user.delete({ where: { id } }); // les sessions partent avec lui
   }
 
   // ---------- Runs ----------

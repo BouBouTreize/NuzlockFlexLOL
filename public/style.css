@@ -126,6 +126,12 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
 .chips span { background: var(--seat); color: #fff; padding: 0 .5rem; border-radius: 3px; font-size: .85rem; }
 
+/* Administration */
+.scroll { overflow-x: auto; margin-top: 1rem; }
+.accounts { width: 100%; border-collapse: collapse; }
+.accounts th, .accounts td { text-align: left; padding: .6rem .7rem; border-bottom: 2px dashed color-mix(in srgb, var(--line) 40%, transparent); }
+.accounts th { font: 700 1rem var(--pixel); }
+
 /* Page d'une run */
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.4rem; }
 .head h1 { font-size: 2.8rem; overflow-wrap: anywhere; }

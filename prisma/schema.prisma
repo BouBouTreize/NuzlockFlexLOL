@@ -19,6 +19,8 @@ model User {
   riotPuuid    String?   @unique
   riotId       String?
   riotRegion   String?
+  /// Accordé uniquement avec npm run db:admin.
+  isAdmin      Boolean   @default(false)
   sessions     Session[]
 }
 

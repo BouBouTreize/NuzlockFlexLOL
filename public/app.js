@@ -92,6 +92,7 @@ function setUser(user) {
   box.hidden = !user;
   document.querySelector('#unlink').hidden = !user?.riot;
   for (const link of document.querySelectorAll('#account a')) link.hidden = !user?.riot;
+  document.querySelector('#admin-link').hidden = !user?.admin;
   document.querySelector('#who').innerHTML = user
     ? `<b>${esc(user.username)}</b>${user.riot ? `<small>${esc(user.riot.riotId)}</small>` : ''}` : '';
 }
@@ -250,6 +251,52 @@ async function myRuns() {
     ? section('En cours', ongoing) + section('Terminées', runs.filter((r) => !ongoing.includes(r)))
     : `<section class="frame narrow"><p>Aucune run pour <b>${esc(config.user.riot.riotId)}</b>.</p><a class="button primary" href="#/">Lancer une run</a></section>`}`;
 }
+
+// ---------- Administration ----------
+
+async function adminPage() {
+  const users = await api('/admin/users');
+  if (location.hash !== '#/admin') return;
+  const row = (u) => `<tr data-name="${esc(simplify(`${u.username} ${u.riot?.riotId ?? ''}`))}">
+    <td><b>${esc(u.username)}</b>${u.you ? ' <span class="status">Toi</span>' : ''}${u.admin ? ' <span class="status active">Admin</span>' : ''}</td>
+    <td>${u.riot ? `${esc(u.riot.riotId)} <small class="muted">${esc(u.riot.region)}</small>` : '<span class="muted">Aucun</span>'}</td>
+    <td>${u.runs}</td>
+    <td><div class="actions">
+      ${u.riot ? `<button data-admin="unlink" data-id="${u.id}" data-username="${esc(u.username)}">Dissocier</button>` : ''}
+      ${u.you ? '' : `<button class="danger" data-admin="delete" data-id="${u.id}" data-username="${esc(u.username)}">Supprimer</button>`}
+    </div></td></tr>`;
+  app.innerHTML = `<section class="frame"><h1>Administration</h1>
+    <p>${plural(users.length, 'compte')}</p>
+    <input type="search" id="user-search" placeholder="Rechercher un identifiant ou un Riot ID" aria-label="Rechercher un compte">
+    <div class="scroll"><table class="accounts">
+      <thead><tr><th>Identifiant</th><th>Riot ID</th><th>Runs</th><th>Actions</th></tr></thead>
+      <tbody>${users.map(row).join('')}</tbody></table></div></section>`;
+  app.querySelector('#user-search').addEventListener('input', (e) => {
+    const query = simplify(e.target.value);
+    for (const tr of app.querySelectorAll('tbody tr')) tr.hidden = !tr.dataset.name.includes(query);
+  });
+}
+
+app.addEventListener('click', async (e) => {
+  const button = e.target.closest('button[data-admin]');
+  if (!button) return;
+  const { admin: action, id, username } = button.dataset;
+  const question = action === 'delete'
+    ? `Supprimer définitivement le compte « ${username} » ? Ses runs sont conservées.`
+    : `Dissocier le Riot ID de « ${username} » ? Il n’aura plus accès à ses runs tant qu’il ne l’aura pas réassocié.`;
+  if (!confirm(question)) return;
+  button.disabled = true;
+  try {
+    await api(`/admin/users/${id}/${action}`, {});
+    // Dissocier son propre compte change aussi l'en-tête.
+    const { user } = await api('/config');
+    setUser(user);
+    await route();
+  } catch (err) {
+    toast(err.message);
+    button.disabled = false;
+  }
+});
 
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
@@ -496,12 +543,14 @@ async function route() {
   document.querySelector('#box-dialog').close();
   run = null;
   if (!config.user) return authPage();
-  if (!config.user.riot) return linkPage();
+  const admin = location.hash === '#/admin' && config.user.admin;
+  if (!config.user.riot && !admin) return linkPage();
   const id = /^#\/run\/([\w-]+)$/.exec(location.hash)?.[1];
   for (const link of document.querySelectorAll('#account a')) {
     link.toggleAttribute('aria-current', link.getAttribute('href') === (location.hash || '#/'));
   }
   try {
+    if (admin) return await adminPage();
     if (location.hash === '#/runs') return await myRuns();
     if (!id) return home();
     run = await api(`/runs/${id}`);

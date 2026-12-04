@@ -138,6 +138,7 @@ function sessionCookie(req, token, maxAge) {
 
 const profile = (user) => user && {
   username: user.username,
+  admin: user.admin === true,
   riot: user.riot && { riotId: user.riot.riotId, region: user.riot.region },
 };
 
@@ -181,6 +182,28 @@ async function authApi(req, res, path) {
   send(res, 200, { user: profile(user) });
 }
 
+async function adminApi(req, res, path, user) {
+  // Invisible pour les autres : même réponse qu'une adresse inexistante.
+  if (!user?.admin) return send(res, 404, { error: 'Introuvable.' });
+  if (req.method === 'GET' && path === '/api/admin/users') {
+    const users = await db.listUsers();
+    return send(res, 200, users.map((u) => ({ id: u.id, ...profile(u), runs: u.runs, you: u.id === user.id })));
+  }
+  const [, id, action] = /^\/api\/admin\/users\/([\w-]+)\/(unlink|delete)$/.exec(path) ?? [];
+  if (req.method !== 'POST' || !action) return send(res, 404, { error: 'Introuvable.' });
+  await body(req); // exige du JSON, ce qu'un formulaire d'un autre site ne peut pas envoyer
+  const target = await db.findUserById(id);
+  if (!target) return send(res, 404, { error: 'Compte introuvable.' });
+  if (action === 'unlink') {
+    await db.setRiot(id, null);
+  } else {
+    if (id === user.id) throw new GameError('Tu ne peux pas supprimer ton propre compte.');
+    await db.deleteUser(id);
+  }
+  console.log(`Admin ${user.username} : ${action} ${target.username}`);
+  send(res, 200, {});
+}
+
 /** Appel d'un planificateur externe : synchronise les runs même quand personne n'a le site ouvert. */
 async function cron(req, res) {
   const secret = process.env.CRON_SECRET;
@@ -202,6 +225,8 @@ async function api(req, res, path) {
     });
   }
   if (req.method === 'POST' && /^\/api\/(register|login|logout|riot\/\w+)$/.test(path)) return authApi(req, res, path);
+
+  if (path.startsWith('/api/admin/')) return adminApi(req, res, path, user);
 
   if (!user) return send(res, 401, { error: 'Connecte-toi.' });
   if (!user.riot) return send(res, 403, { error: 'Associe d’abord ton compte Riot.' });

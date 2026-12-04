@@ -55,6 +55,10 @@ Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ou
 2. Un joueur lance une run en indiquant les Riot ID de ses 4 équipiers. Chacun retrouve la run sur la page « Mes runs » dès que son compte Riot est associé.
 3. Une run n’est visible que par ses 5 joueurs. Chacun fait seul sa roulette et ses achats ; sa bourse, sa roulette et sa lootbox en cours sont masquées aux autres. Les champions, les gains et l’historique sont visibles par l’équipe. Seul le créateur peut abandonner la run.
 
+## Administration
+
+`npm run db:admin -- identifiant` donne les droits d’admin à un compte existant (`--retirer` pour les enlever). L’onglet *Admin* permet alors de voir les comptes, de dissocier un Riot ID et de supprimer un compte. Les runs d’un compte supprimé sont conservées.
+
 ## Règles
 
 - 5 comptes Riot par run. Chaque joueur fait 3 fois une roulette de 5 champions et en garde un à chaque fois.
