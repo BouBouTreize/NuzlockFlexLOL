@@ -1,5 +1,5 @@
 // Détection des parties terminées et application à la run.
-import { applyMatch } from './game.js';
+import { applyMatch, isHard, rollRoles } from './game.js';
 import { isUpdated, settle, toSnapshot } from './lp.js';
 import { FLEX_QUEUE_ID } from './riot.js';
 
@@ -17,7 +17,7 @@ export function readMatch(run, dto) {
   if (remake) return { ...base, kind: 'skip' };
   const fullTeam = involved.length === run.players.length && new Set(found.map((p) => p.teamId)).size === 1;
   if (!fullTeam) return { ...base, kind: 'partial', wins: found.map((p) => p?.win ?? false) };
-  return { ...base, kind: 'team', win: found[0].win, picks: found.map((p) => p.championId) };
+  return { ...base, kind: 'team', win: found[0].win, picks: found.map((p) => p.championId), positions: found.map((p) => p.teamPosition) };
 }
 
 /** Renvoie true si l'état de la run a changé. */
@@ -46,6 +46,12 @@ export async function syncRun(run, riot, now = Date.now) {
       continue;
     }
 
+    // Mode difficile : les rôles suivants sont révélés sans attendre la mise à jour des LP.
+    if (match.kind === 'team' && isHard(run) && !run.nextRoles) {
+      run.nextRoles = rollRoles(now());
+      changed = true;
+    }
+
     // Les parties jouées sans l'équipe complète ne comptent pas, mais déplacent les LP.
     const after = [];
     for (const i of match.involved) {
@@ -71,7 +77,7 @@ export async function syncRun(run, riot, now = Date.now) {
       player.snapshot = result.next;
       gains[i] = { lp: result.lp, estimated: result.estimated };
     }
-    if (match.kind === 'team') applyMatch(run, match, gains);
+    if (match.kind === 'team') applyMatch(run, match, gains, now());
     run.processed.push(match.id);
     run.pending = null;
     changed = true;

@@ -44,7 +44,7 @@ export class DemoRiot {
       else { entry.losses += 1; entry.leaguePoints -= lp; }
       if (entry.leaguePoints >= 100) { entry.leaguePoints -= 100; entry.rank = { IV: 'III', III: 'II', II: 'I', I: 'I' }[entry.rank]; }
       entry.leaguePoints = Math.max(0, entry.leaguePoints);
-      participants.push({ puuid: player.puuid, teamId: 100, championId: champion, win, gameEndedInEarlySurrender: false });
+      participants.push({ puuid: player.puuid, teamId: 100, championId: champion, teamPosition: run.roles?.list[participants.length] ?? '', win, gameEndedInEarlySurrender: false });
     }
     const now = Date.now();
     this.#matches.set(id, {

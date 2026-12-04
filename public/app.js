@@ -6,6 +6,20 @@ let timer;
 const REFRESH_MS = 10_000;
 let run;
 
+// ---------- Mode nuit ----------
+
+const themeButton = document.querySelector('#theme');
+function showTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeButton.textContent = theme === 'dark' ? '☀ Mode jour' : '☾ Mode nuit';
+}
+showTheme(document.documentElement.dataset.theme);
+themeButton.addEventListener('click', () => {
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  showTheme(theme);
+  try { localStorage.setItem('theme', theme); } catch { /* stockage bloqué : le choix vaut pour cette visite */ }
+});
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 async function api(path, data) {
@@ -65,6 +79,8 @@ function badge(region, earned) {
     ? `<path d="${path}" fill="${color}" stroke="#fff" stroke-width="2"/><path d="${path}" fill="#fff" opacity=".35" transform="translate(11 8) scale(.42)"/>`
     : `<path d="${path}" fill="#0003" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity=".6"/>`}</svg>`;
 }
+
+const ROLE_NAMES = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Support' };
 
 const STATUS = { draft: 'Draft des starters', active: 'En cours', won: 'Ligue remportée', lost: 'Run perdue', abandoned: 'Abandonnée' };
 
@@ -168,6 +184,10 @@ function home() {
           <label class="seat s0"><span>Toi</span><input value="${esc(config.user.riot.riotId)}" disabled></label>
           ${[1, 2, 3, 4].map((n) => `<label class="seat s${n}"><span>Équipier ${n}</span><input name="teammate" required placeholder="Pseudo#TAG"></label>`).join('')}
         </fieldset>
+        <fieldset class="modes"><legend>Difficulté</legend>
+          <label><input type="radio" name="mode" value="easy" checked><span><b>Facile</b>Chacun joue le rôle qu’il veut.</span></label>
+          <label><input type="radio" name="mode" value="hard"><span><b>Difficile</b>Les rôles sont tirés au hasard à chaque partie.</span></label>
+        </fieldset>
         <div class="row">
           <label>Victoires par arène<input name="winsPerArena" type="number" min="1" max="5" value="1"></label>
           <label>Prix d’une lootbox en LP<input name="boxCost" type="number" min="10" max="500" value="50"></label>
@@ -184,6 +204,7 @@ function home() {
         <dt>Arènes</dt><dd>Leur ordre est tiré au hasard à chaque run.</dd>
         <dt>Fin d’arène</dt><dd>Une lootbox gratuite pour chacun, avec uniquement des champions de la région conquise.</dd>
         <dt>Champion au choix</dt><dd>Celui que tu veux, pour 2,5 fois le prix d’une lootbox.</dd>
+        <dt>Mode difficile</dt><dd>Un rôle imposé à chacun, retiré après chaque partie. Attendez le nouveau tirage avant de relancer : sinon, ou avec un mauvais rôle, la victoire est annulée.</dd>
         <dt class="bad">Triche</dt><dd>Avec un champion non autorisé, la victoire est annulée. En cas de défaite, il meurt quand même.</dd>
         <dt class="bad">Game over</dt><dd>Un joueur sans champion vivant et sans de quoi ouvrir une lootbox met fin à la run.</dd>
       </dl>
@@ -199,6 +220,7 @@ function home() {
     try {
       const { id } = await api('/runs', {
         name: form.get('name'),
+        mode: form.get('mode'),
         winsPerArena: Number(form.get('winsPerArena')),
         boxCost: Number(form.get('boxCost')),
         teammates: form.getAll('teammate'),
@@ -291,6 +313,7 @@ function playerCard(p, i) {
   return `<article class="player s${i} ${mine ? 'mine' : ''}">
     ${trainerHead(p, i)}
     <p class="rank">${p.snapshot ? esc(p.snapshot.label) : 'Non classé en Flex'}</p>
+    ${run.status === 'active' && run.roles ? `<p class="role"><small>${run.nextRoles ? 'Rôle suivant' : 'Rôle imposé'}</small> ${ROLE_NAMES[(run.nextRoles ?? run.roles).list[i]]}</p>` : ''}
     ${mine ? `<p class="wallet">${p.wallet} <small>LP</small></p>` : '<p class="muted private">Bourse privée</p>'}
     <div class="team">${alive.map(championTile).join('') || `<p class="warn">Plus de champion${mine ? ' : ouvre une lootbox !' : ''}</p>`}</div>
     ${mine && run.status === 'active' ? shop(p, cost) : ''}
@@ -327,10 +350,11 @@ function history() {
   const label = { win: 'Victoire', loss: 'Défaite', invalid: 'Victoire annulée' };
   return `<ul class="history">${run.history.map((h) => `<li class="${h.result}">
     <div class="verdict"><b>${label[h.result]}</b> <span>${esc(h.stage)}</span>${h.freeBox ? ` <b class="ok">Arène terminée : ${REGION_NAMES[h.freeBox] ? boxName(h.freeBox).replace('Lootbox', 'lootbox') : 'lootbox'} offerte</b>` : ''} <small>${new Date(h.end).toLocaleString('fr-FR')}</small></div>
+    ${h.early ? '<p class="warn">Partie lancée avant le tirage des rôles.</p>' : ''}
     <div class="line">${h.players.map((p) => `<span class="${p.illegal ? 'illegal' : ''}">
       <img src="${icon(p.championId)}" alt="${esc(champ(p.championId).name)}">
       <span>${esc(p.riotId.split('#')[0])}${p.lp ? `<br><b>+${p.lp} LP${p.estimated ? ' (estimé)' : ''}</b>` : ''}
-      ${p.illegal ? '<br>non autorisé' : ''}${p.died.length ? `<br>† ${p.died.map((id) => esc(champ(id).name)).join(', ')}` : ''}</span></span>`).join('')}</div></li>`).join('')}</ul>`;
+      ${p.illegal ? '<br>non autorisé' : ''}${p.wrongRole ? `<br><b class="warn">${ROLE_NAMES[p.played] ?? '?'} au lieu de ${ROLE_NAMES[p.role]}</b>` : ''}${p.died.length ? `<br>† ${p.died.map((id) => esc(champ(id).name)).join(', ')}` : ''}</span></span>`).join('')}</div></li>`).join('')}</ul>`;
 }
 
 function renderRun() {
@@ -340,7 +364,7 @@ function renderRun() {
   app.innerHTML = `
     <section class="head">
       <div><h1>${esc(run.name)}</h1>
-        <p class="score"><span class="status ${run.status}">${STATUS[run.status]}</span><b class="ok">${plural(run.wins, 'victoire')}</b><b class="warn">${plural(run.losses, 'défaite')}</b></p></div>
+        <p class="score"><span class="status ${run.status}">${STATUS[run.status]}</span><span class="status">${run.settings.mode === 'hard' ? 'Difficile' : 'Facile'}</span><b class="ok">${plural(run.wins, 'victoire')}</b><b class="warn">${plural(run.losses, 'défaite')}</b></p></div>
       <div class="actions">
         ${live ? `<span class="live"><i class="dot ${run.sync?.error ? 'off' : ''}"></i> Suivi en direct, vérifié à ${checked}</span>
           <button data-action="refresh">Vérifier maintenant</button>` : ''}
@@ -352,6 +376,7 @@ function renderRun() {
     ${live && run.sync?.backup ? '<p class="banner">La clé Riot principale ne répond pas : le suivi passe par la clé de secours.</p>' : ''}
     ${run.sync?.error ? `<p class="banner error">${esc(run.sync.error)}</p>` : ''}
     ${run.pending ? `<p class="banner">${run.pending.win === true ? 'Victoire détectée' : run.pending.win === false ? 'Défaite détectée' : 'Partie détectée'} : en attente de la mise à jour des LP chez Riot…</p>` : ''}
+    ${live && run.roles ? `<p class="banner">${run.nextRoles ? 'Les rôles de la partie suivante sont tirés : vous pouvez les préparer.' : 'Mode difficile : après chaque partie, attendez les nouveaux rôles avant de relancer.'}</p>` : ''}
     ${run.status === 'won' ? '<p class="banner victory">Vous êtes les Maîtres de la Ligue !</p>' : ''}
     ${run.status === 'lost' ? '<p class="banner error">Game over. Un dresseur n’a plus de champion.</p>' : ''}
     ${run.status === 'draft'

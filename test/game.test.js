@@ -265,3 +265,30 @@ test('ordre des arènes aléatoire, Ligue fixe, anciennes runs inchangées', () 
   old.stages.forEach((s) => { delete s.region; });
   assert.deepEqual(migrateRun(old).stages.slice(0, 8).map((s) => s.region), ARENA_REGIONS);
 });
+
+test('mode difficile : rôles tirés, vérifiés puis retirés', () => {
+  const players = [0, 1, 2, 3, 4].map((i) => ({ puuid: `p${i}`, riotId: `J${i}#EUW` }));
+  const run = createRun({ name: 'dur', region: 'euw1', players, winsPerArena: 5, mode: 'hard' }, 0);
+  const all = Array.from({ length: 100 }, (_, i) => i + 1);
+  for (let s = 0; s < 3; s++) for (let p = 0; p < 5; p++) pickStarter(run, p, spinRoulette(run, p, all)[0], 1000);
+  assert.equal(new Set(run.roles.list).size, 5);
+  const gains = Array(5).fill({ lp: 20, estimated: false });
+  const game = (id, start, positions) => ({ id, start, end: start + 100, win: true, positions, picks: run.players.map((p) => p.champions[0].id) });
+
+  assert.equal(applyMatch(run, game('ok', 2000, [...run.roles.list]), gains, 3000).result, 'win');
+  assert.equal(run.roles.at, 3000);
+  const swapped = [...run.roles.list];
+  [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
+  const bad = applyMatch(run, game('inverse', 4000, swapped), gains, 5000);
+  assert.equal(bad.result, 'invalid');
+  assert.deepEqual(bad.players.map((p) => p.wrongRole), [true, true, false, false, false]);
+  const early = applyMatch(run, game('hative', 4500, [...run.roles.list]), gains, 6000);
+  assert.equal(early.result, 'invalid');
+  assert.equal(early.early, true);
+  assert.equal(applyMatch(run, game('sans-poste', 7000, ['', '', '', '', '']), gains, 8000).result, 'win');
+});
+
+test('mode facile : aucun rôle imposé', () => {
+  const run = draftedRun();
+  assert.equal(run.roles, null);
+});

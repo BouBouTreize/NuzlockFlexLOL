@@ -121,6 +121,7 @@ async function newRun(input, user) {
     players,
     winsPerArena: clamp(input.winsPerArena, 1, 5, 1),
     boxCost: clamp(input.boxCost, 10, 500, 50),
+    mode: input.mode === 'hard' ? 'hard' : 'easy',
   });
   run.ownerId = user.id;
   return run;

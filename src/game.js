@@ -7,6 +7,8 @@ export const ROULETTE_SIZE = 5;
 export const BOX_SIZE = 3;
 export const DIRECT_FACTOR = 2.5;
 export const DEFAULT_LP = 20;
+/** Postes au sens de match-v5 (teamPosition). */
+export const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 
 // Chaque région garde son badge ; seul l'ordre des arènes change d'une run à l'autre.
 const ARENAS = [
@@ -40,7 +42,7 @@ export function buildStages(winsPerArena, rng = randomInt) {
   ];
 }
 
-export function createRun({ name, region, players, winsPerArena = 1, boxCost = 50 }, now = Date.now()) {
+export function createRun({ name, region, players, winsPerArena = 1, boxCost = 50, mode = 'easy' }, now = Date.now()) {
   if (players.length !== TEAM_SIZE) throw new GameError('Il faut exactement 5 comptes Riot.');
   if (new Set(players.map((p) => p.puuid)).size !== TEAM_SIZE) {
     throw new GameError('Le même compte est présent plusieurs fois.');
@@ -53,7 +55,9 @@ export function createRun({ name, region, players, winsPerArena = 1, boxCost = 5
     activeAt: null,
     endedAt: null,
     status: 'draft',
-    settings: { winsPerArena, boxCost },
+    settings: { winsPerArena, boxCost, mode },
+    roles: null, // mode difficile : { list: un poste par joueur, at: date du tirage }
+    nextRoles: null, // tirés dès qu'une partie est détectée, appliqués une fois ses LP connus
     stages: buildStages(winsPerArena),
     wins: 0,
     losses: 0,
@@ -118,8 +122,13 @@ export function pickStarter(run, index, championId, now = Date.now()) {
   if (run.players.every((p) => p.champions.length === STARTERS)) {
     run.status = 'active';
     run.activeAt = now;
+    if (isHard(run)) run.roles = rollRoles(now);
   }
 }
+
+export const isHard = (run) => run.settings.mode === 'hard';
+
+export const rollRoles = (now = Date.now(), rng = randomInt) => ({ list: draw(ROLES, ROLES.length, rng), at: now });
 
 function requireActive(run) {
   if (run.status !== 'active') throw new GameError('La run n’est pas en cours.');
@@ -188,19 +197,23 @@ export function currentStageIndex(run) {
 
 /**
  * Applique le résultat d'une partie jouée à 5.
- * match = { id, start, end, win, picks: [championId dans l'ordre des joueurs] }
+ * match = { id, start, end, win, picks: [championId dans l'ordre des joueurs], positions: [poste joué] }
  * gains = [{ lp, estimated }] dans l'ordre des joueurs
  */
-export function applyMatch(run, match, gains) {
+export function applyMatch(run, match, gains, now = Date.now()) {
   if (run.status !== 'active') return null;
   const lines = run.players.map((player, i) => {
     const championId = match.picks[i];
     const owned = player.champions.find(
       (c) => c.id === championId && !c.diedAt && c.obtainedAt <= match.start,
     );
-    return { player, championId, owned, lp: 0, estimated: false, died: [] };
+    const role = isHard(run) ? run.roles.list[i] : null;
+    const played = match.positions?.[i] || null; // Riot ne le renseigne pas toujours : pas de sanction dans ce cas
+    return { player, championId, owned, role, played, wrongRole: Boolean(role && played && played !== role), lp: 0, estimated: false, died: [] };
   });
-  const illegal = lines.some((l) => !l.owned);
+  // Mode difficile : une partie lancée avant le tirage n'a pas pu respecter les rôles.
+  const early = isHard(run) && match.start < run.roles.at;
+  const illegal = early || lines.some((l) => !l.owned || l.wrongRole);
   const stageIndex = currentStageIndex(run);
   const stage = run.stages[stageIndex];
   let result;
@@ -251,16 +264,24 @@ export function applyMatch(run, match, gains) {
     result,
     stage: stage.name,
     freeBox,
+    early,
     players: lines.map((l) => ({
       riotId: l.player.riotId,
       championId: l.championId,
       illegal: !l.owned,
+      role: l.role,
+      played: l.played,
+      wrongRole: l.wrongRole,
       lp: l.lp,
       estimated: l.estimated,
       died: l.died,
     })),
   };
   run.history.unshift(entry);
+  if (isHard(run)) {
+    run.roles = run.nextRoles ?? rollRoles(now);
+    run.nextRoles = null;
+  }
   checkEnd(run, match.end);
   return entry;
 }
