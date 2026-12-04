@@ -13,7 +13,8 @@
     "postinstall": "prisma generate",
     "vercel-build": "prisma migrate deploy",
     "db:migrate": "prisma migrate deploy",
-    "db:import": "node scripts/import-json.js"
+    "db:import": "node scripts/import-json.js",
+    "db:puuids": "node scripts/migrate-puuids.js"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
