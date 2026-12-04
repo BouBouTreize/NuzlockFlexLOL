@@ -1,0 +1,310 @@
+// Règles du jeu : aucune entrée/sortie ici, uniquement l'état d'une run.
+import { randomInt, randomUUID } from 'node:crypto';
+
+export const TEAM_SIZE = 5;
+export const STARTERS = 3;
+export const ROULETTE_SIZE = 5;
+export const BOX_SIZE = 3;
+export const DIRECT_FACTOR = 2.5;
+export const DEFAULT_LP = 20;
+
+// Chaque région garde son badge ; seul l'ordre des arènes change d'une run à l'autre.
+const ARENAS = [
+  { region: 'demacia', name: 'Arène de Demacia', badge: 'Badge Roche' },
+  { region: 'bilgewater', name: 'Arène de Bilgewater', badge: 'Badge Cascade' },
+  { region: 'piltover', name: 'Arène de Piltover', badge: 'Badge Foudre' },
+  { region: 'ionia', name: 'Arène d’Ionia', badge: 'Badge Prisme' },
+  { region: 'zaun', name: 'Arène de Zaun', badge: 'Badge Âme' },
+  { region: 'mount-targon', name: 'Arène de Targon', badge: 'Badge Marais' },
+  { region: 'freljord', name: 'Arène de Freljord', badge: 'Badge Volcan' },
+  { region: 'noxus', name: 'Arène de Noxus', badge: 'Badge Terre' },
+];
+
+/** Régions (au sens de l'univers LoL) qui ont une arène. */
+export const ARENA_REGIONS = ARENAS.map((a) => a.region);
+
+const LEAGUE = [
+  'Conseil des 4 : Shurima',
+  'Conseil des 4 : Les Îles Obscures',
+  'Conseil des 4 : Ixtal',
+  'Conseil des 4 : Le Néant',
+  'Maître de la Ligue',
+];
+
+export class GameError extends Error {}
+
+export function buildStages(winsPerArena, rng = randomInt) {
+  return [
+    ...draw(ARENAS, ARENAS.length, rng).map((arena) => ({ ...arena, wins: winsPerArena, type: 'arena' })),
+    ...LEAGUE.map((name) => ({ name, badge: null, wins: 1, type: 'league' })),
+  ];
+}
+
+export function createRun({ name, region, players, winsPerArena = 1, boxCost = 50 }, now = Date.now()) {
+  if (players.length !== TEAM_SIZE) throw new GameError('Il faut exactement 5 comptes Riot.');
+  if (new Set(players.map((p) => p.puuid)).size !== TEAM_SIZE) {
+    throw new GameError('Le même compte est présent plusieurs fois.');
+  }
+  return {
+    id: randomUUID(),
+    name,
+    region,
+    createdAt: now,
+    activeAt: null,
+    endedAt: null,
+    status: 'draft',
+    settings: { winsPerArena, boxCost },
+    stages: buildStages(winsPerArena),
+    wins: 0,
+    losses: 0,
+    players: players.map((p) => ({
+      puuid: p.puuid,
+      riotId: p.riotId,
+      snapshot: p.snapshot ?? null,
+      wallet: 0,
+      champions: [],
+      offer: null,
+      boxOffer: null,
+      boxRegion: null,
+      freeBoxes: [], // une entrée par lootbox offerte : sa région, ou null
+    })),
+    history: [],
+    processed: [],
+    pending: null,
+  };
+}
+
+/** Champions encore jamais obtenus (les morts ne reviennent jamais) ni proposés ailleurs. */
+export function availableChampions(run, allIds) {
+  const taken = new Set();
+  for (const p of run.players) {
+    for (const c of p.champions) taken.add(c.id);
+    // Les lootbox d'arène ne réservent rien : les petites régions seraient sinon vite bloquées.
+    for (const id of [...(p.offer ?? []), ...(p.boxRegion ? [] : p.boxOffer ?? [])]) taken.add(id);
+  }
+  return allIds.filter((id) => !taken.has(id));
+}
+
+export const aliveChampions = (player) => player.champions.filter((c) => !c.diedAt);
+
+function getPlayer(run, index) {
+  const player = run.players[index];
+  if (!player) throw new GameError('Joueur inconnu.');
+  return player;
+}
+
+function draw(pool, count, rng) {
+  const copy = [...pool];
+  const out = [];
+  while (out.length < count && copy.length) out.push(copy.splice(rng(copy.length), 1)[0]);
+  return out;
+}
+
+export function spinRoulette(run, index, allIds, rng = randomInt) {
+  if (run.status !== 'draft') throw new GameError('La draft est terminée.');
+  const player = getPlayer(run, index);
+  if (player.champions.length >= STARTERS) throw new GameError('Ce joueur a déjà ses 3 starters.');
+  // Le tirage est conservé : recharger la page ne permet pas de relancer.
+  player.offer ??= draw(availableChampions(run, allIds), ROULETTE_SIZE, rng);
+  return player.offer;
+}
+
+export function pickStarter(run, index, championId, now = Date.now()) {
+  if (run.status !== 'draft') throw new GameError('La draft est terminée.');
+  const player = getPlayer(run, index);
+  if (!player.offer?.includes(championId)) throw new GameError('Ce champion n’est pas dans la roulette.');
+  player.champions.push({ id: championId, source: 'starter', obtainedAt: now, diedAt: null });
+  player.offer = null;
+  if (run.players.every((p) => p.champions.length === STARTERS)) {
+    run.status = 'active';
+    run.activeAt = now;
+  }
+}
+
+function requireActive(run) {
+  if (run.status !== 'active') throw new GameError('La run n’est pas en cours.');
+}
+
+function pay(player, cost) {
+  if (player.wallet < cost) throw new GameError(`Il faut ${cost} LP.`);
+  player.wallet -= cost;
+}
+
+const obtain = (player, id, source, now) => player.champions.push({ id, source, obtainedAt: now, diedAt: null });
+
+export const directCost = (run) => Math.ceil(run.settings.boxCost * DIRECT_FACTOR);
+
+/**
+ * Ouvre une lootbox (offerte s'il en reste, payante sinon) et propose 3 champions.
+ * Tant qu'aucun n'est choisi, le tirage reste le même.
+ * regions : { identifiant du champion : région }
+ */
+export function openBox(run, index, allIds, regions = {}, rng = randomInt) {
+  requireActive(run);
+  const player = getPlayer(run, index);
+  if (player.boxOffer) return player.boxOffer;
+  const free = player.freeBoxes.length > 0;
+  const wanted = free ? player.freeBoxes[0] : null;
+  const all = availableChampions(run, allIds);
+  const local = wanted ? all.filter((id) => regions[id] === wanted) : [];
+  // Région épuisée : la lootbox s'ouvre à tous les champions.
+  const offer = draw(local.length ? local : all, BOX_SIZE, rng);
+  if (!offer.length) throw new GameError('Plus aucun champion disponible.');
+  if (free) player.freeBoxes.shift();
+  else pay(player, run.settings.boxCost);
+  player.boxOffer = offer;
+  player.boxRegion = local.length ? wanted : null;
+  return offer;
+}
+
+export function pickFromBox(run, index, championId, now = Date.now()) {
+  requireActive(run);
+  const player = getPlayer(run, index);
+  if (!player.boxOffer?.includes(championId)) throw new GameError('Ce champion n’est pas dans ta lootbox.');
+  obtain(player, championId, 'box', now);
+  player.boxOffer = null;
+  player.boxRegion = null;
+  removeFromOffers(run, championId);
+}
+
+/** Achat d'un champion précis, 2,5 fois le prix d'une lootbox. */
+export function buyChampion(run, index, championId, allIds, now = Date.now()) {
+  requireActive(run);
+  const player = getPlayer(run, index);
+  if (!availableChampions(run, allIds).includes(championId)) throw new GameError('Ce champion n’est pas disponible.');
+  pay(player, directCost(run));
+  obtain(player, championId, 'direct', now);
+  removeFromOffers(run, championId);
+}
+
+export function currentStageIndex(run) {
+  let remaining = run.wins;
+  for (let i = 0; i < run.stages.length; i++) {
+    if (remaining < run.stages[i].wins) return i;
+    remaining -= run.stages[i].wins;
+  }
+  return run.stages.length;
+}
+
+/**
+ * Applique le résultat d'une partie jouée à 5.
+ * match = { id, start, end, win, picks: [championId dans l'ordre des joueurs] }
+ * gains = [{ lp, estimated }] dans l'ordre des joueurs
+ */
+export function applyMatch(run, match, gains) {
+  if (run.status !== 'active') return null;
+  const lines = run.players.map((player, i) => {
+    const championId = match.picks[i];
+    const owned = player.champions.find(
+      (c) => c.id === championId && !c.diedAt && c.obtainedAt <= match.start,
+    );
+    return { player, championId, owned, lp: 0, estimated: false, died: [] };
+  });
+  const illegal = lines.some((l) => !l.owned);
+  const stageIndex = currentStageIndex(run);
+  const stage = run.stages[stageIndex];
+  let result;
+  let freeBox = null;
+
+  if (match.win && illegal) {
+    result = 'invalid';
+  } else if (match.win) {
+    result = 'win';
+    run.wins += 1;
+    lines.forEach((l, i) => {
+      l.lp = gains[i].lp;
+      l.estimated = gains[i].estimated;
+      l.player.wallet += l.lp;
+    });
+    // Arène terminée : chaque joueur reçoit une lootbox des champions de sa région.
+    if (stage.type === 'arena' && currentStageIndex(run) > stageIndex) {
+      freeBox = stage.region;
+      for (const p of run.players) p.freeBoxes.push(freeBox);
+    }
+  } else {
+    result = 'loss';
+    run.losses += 1;
+    // C'est toujours le champion joué qui meurt, même s'il n'était pas autorisé.
+    for (const l of lines) {
+      let owner = l;
+      let victim = l.owned;
+      if (!victim) {
+        owner = lines.find((o) => o.player.champions.some((c) => c.id === l.championId)) ?? l;
+        victim = owner.player.champions.find((c) => c.id === l.championId);
+        if (!victim) {
+          // Jamais obtenu : il rejoint le cimetière du joueur et ne pourra plus être tiré.
+          victim = { id: l.championId, source: 'played', obtainedAt: match.end, diedAt: null };
+          l.player.champions.push(victim);
+          removeFromOffers(run, victim.id);
+        }
+      }
+      if (!victim.diedAt) {
+        victim.diedAt = match.end;
+        owner.died.push(victim.id);
+      }
+    }
+  }
+
+  const entry = {
+    matchId: match.id,
+    end: match.end,
+    result,
+    stage: stage.name,
+    freeBox,
+    players: lines.map((l) => ({
+      riotId: l.player.riotId,
+      championId: l.championId,
+      illegal: !l.owned,
+      lp: l.lp,
+      estimated: l.estimated,
+      died: l.died,
+    })),
+  };
+  run.history.unshift(entry);
+  checkEnd(run, match.end);
+  return entry;
+}
+
+/** Un champion obtenu ou mort disparaît des lootbox en attente ; une lootbox vidée est rendue. */
+function removeFromOffers(run, championId) {
+  for (const p of run.players) {
+    if (!p.boxOffer?.includes(championId)) continue;
+    p.boxOffer = p.boxOffer.filter((id) => id !== championId);
+    if (!p.boxOffer.length) {
+      p.freeBoxes.unshift(p.boxRegion);
+      p.boxOffer = null;
+      p.boxRegion = null;
+    }
+  }
+}
+
+export function checkEnd(run, now = Date.now()) {
+  if (run.status !== 'active') return;
+  if (currentStageIndex(run) >= run.stages.length) {
+    run.status = 'won';
+    run.endedAt = now;
+  } else if (run.players.some((p) => !aliveChampions(p).length && !p.boxOffer && !p.freeBoxes.length && p.wallet < run.settings.boxCost)) {
+    run.status = 'lost';
+    run.endedAt = now;
+  }
+}
+
+/** Met à niveau les runs enregistrées avant les lootbox par région. */
+export function migrateRun(run) {
+  for (const p of run.players) {
+    if (!Array.isArray(p.freeBoxes)) p.freeBoxes = Array(p.freeBoxes ?? 0).fill(null);
+    p.boxRegion ??= null;
+  }
+  // Les runs déjà commencées gardent leur ordre d'arènes.
+  for (const stage of run.stages) {
+    if (stage.type === 'arena') stage.region ??= ARENAS.find((a) => a.name === stage.name)?.region;
+  }
+  return run;
+}
+
+export function abandonRun(run, now = Date.now()) {
+  if (run.status !== 'draft' && run.status !== 'active') throw new GameError('La run est déjà terminée.');
+  run.status = 'abandoned';
+  run.endedAt = now;
+  run.pending = null;
+}

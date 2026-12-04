@@ -1,0 +1,35 @@
+// Liste des champions depuis Data Dragon, avec copie locale en secours.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const BASE = 'https://ddragon.leagueoflegends.com';
+// Région principale de chaque champion, relevée sur le site Universe de Riot (Data Dragon ne la donne pas).
+const REGIONS = JSON.parse(readFileSync(new URL('./regions.json', import.meta.url), 'utf8'));
+const withRegions = (champions) => ({ ...champions, list: champions.list.map((c) => ({ ...c, region: REGIONS[c.slug] ?? null })) });
+
+async function json(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`Data Dragon : ${res.status}`);
+  return res.json();
+}
+
+export async function loadChampions(dir) {
+  const cache = join(dir, 'champions.json');
+  try {
+    const [version] = await json(`${BASE}/api/versions.json`);
+    const { data } = await json(`${BASE}/cdn/${version}/data/fr_FR/champion.json`);
+    const champions = {
+      version,
+      list: Object.values(data).map((c) => ({ id: Number(c.key), slug: c.id, name: c.name })),
+    };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(cache, JSON.stringify(champions));
+    return withRegions(champions);
+  } catch (e) {
+    try {
+      return withRegions(JSON.parse(readFileSync(cache, 'utf8')));
+    } catch {
+      throw new Error(`Impossible de charger les champions : ${e.message}`);
+    }
+  }
+}
