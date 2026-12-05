@@ -56,6 +56,7 @@ export function createRun({ name, region, players, winsPerArena = 1, boxCost = 2
     activeAt: null,
     endedAt: null,
     status: 'draft',
+    // 'role' : facile (champions du rôle choisi), 'easy' : normal, 'hard' : difficile.
     settings: { winsPerArena, boxCost, mode },
     roles: null, // mode difficile : { list: un poste par joueur, at: date du tirage }
     nextRoles: null, // tirés dès qu'une partie est détectée, appliqués une fois ses LP connus
@@ -65,6 +66,7 @@ export function createRun({ name, region, players, winsPerArena = 1, boxCost = 2
     players: players.map((p) => ({
       puuid: p.puuid,
       riotId: p.riotId,
+      role: null, // mode facile : le poste choisi par le joueur
       snapshot: p.snapshot ?? null,
       wallet: 0,
       champions: [],
@@ -103,6 +105,26 @@ function draw(pool, count, rng) {
   const out = [];
   while (out.length < count && copy.length) out.push(copy.splice(rng(copy.length), 1)[0]);
   return out;
+}
+
+export const isRoleLocked = (run) => run.settings.mode === 'role';
+
+/** Mode facile : chaque joueur choisit son poste avant sa première roulette, un poste par joueur. */
+export function chooseRole(run, index, role) {
+  if (!isRoleLocked(run) || run.status !== 'draft') throw new GameError('Le rôle ne peut pas être choisi maintenant.');
+  const player = getPlayer(run, index);
+  if (!ROLES.includes(role)) throw new GameError('Rôle inconnu.');
+  if (player.offer || player.champions.length) throw new GameError('Ta draft a commencé : ton rôle est définitif.');
+  if (run.players.some((p) => p !== player && p.role === role)) throw new GameError('Ce rôle est déjà pris.');
+  player.role = role;
+}
+
+/** Les champions qu'un joueur peut obtenir : tous, ou ceux de son poste en mode facile. */
+export function championPool(run, index, allIds, championRoles) {
+  if (!isRoleLocked(run)) return allIds;
+  const { role } = getPlayer(run, index);
+  if (!role) throw new GameError('Choisis d’abord ton rôle.');
+  return allIds.filter((id) => championRoles[id]?.includes(role));
 }
 
 export function spinRoulette(run, index, allIds, rng = randomInt) {

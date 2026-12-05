@@ -14,6 +14,8 @@ export const boxName = (region) => (region ? `Lootbox ${ofRegion(region)}` : 'Lo
 
 export const ROLE_NAMES = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Support' };
 
+export const MODE_NAMES = { role: 'Facile', easy: 'Normal', hard: 'Difficile' };
+
 export const STATUS = { draft: 'Draft des starters', active: 'En cours', won: 'Ligue remportée', lost: 'Run perdue', abandoned: 'Abandonnée' };
 
 export const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;

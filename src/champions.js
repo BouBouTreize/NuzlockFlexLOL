@@ -5,7 +5,14 @@ import { join } from 'node:path';
 const BASE = 'https://ddragon.leagueoflegends.com';
 // Région principale de chaque champion, relevée sur le site Universe de Riot (Data Dragon ne la donne pas).
 const REGIONS = JSON.parse(readFileSync(new URL('./regions.json', import.meta.url), 'utf8'));
-const withRegions = (champions) => ({ ...champions, list: champions.list.map((c) => ({ ...c, region: REGIONS[c.slug] ?? 'runeterra' })) });
+// Postes habituels de chaque champion (données Meraki Analytics), pour le mode facile.
+const ROLES = JSON.parse(readFileSync(new URL('./roles.json', import.meta.url), 'utf8'));
+// Un champion pas encore classé, par exemple tout juste sorti, reste ouvert à tous les postes.
+const ANY_ROLE = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+const complete = (champions) => ({
+  ...champions,
+  list: champions.list.map((c) => ({ ...c, region: REGIONS[c.slug] ?? 'runeterra', roles: ROLES[c.slug] ?? ANY_ROLE })),
+});
 
 async function json(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
@@ -29,10 +36,10 @@ export async function loadChampions(dir) {
       // Le cache n'est qu'un secours : ne pas bloquer le site s'il ne peut pas être écrit.
       console.warn(`Cache des champions non écrit : ${e.message}`);
     }
-    return withRegions(champions);
+    return complete(champions);
   } catch (e) {
     try {
-      return withRegions(JSON.parse(readFileSync(cache, 'utf8')));
+      return complete(JSON.parse(readFileSync(cache, 'utf8')));
     } catch {
       throw new Error(`Impossible de charger les champions : ${e.message}${e.cause ? ` (${e.cause.code ?? e.cause.message})` : ''}`);
     }

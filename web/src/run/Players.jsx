@@ -40,19 +40,39 @@ function TrainerHead({ p, mine }) {
   );
 }
 
+/** Mode facile : le poste se choisit avant la première roulette. */
+function RoleChoice({ run, p, busy, act }) {
+  const locked = Boolean(p.offer) || p.champions.length > 0;
+  if (locked) return null;
+  return (
+    <div className="role-choice">
+      <p>{p.role ? 'Ton rôle (modifiable avant la roulette)' : 'Choisis ton rôle'}</p>
+      <div>{Object.entries(ROLE_NAMES).map(([role, name]) => (
+        <button key={role} aria-pressed={p.role === role} disabled={busy === 'role' || run.players.some((o) => o !== p && o.role === role)}
+          onClick={() => act('role', { role })}>{name}</button>
+      ))}</div>
+    </div>
+  );
+}
+
+const ChosenRole = ({ role }) => <p className="role"><small>Rôle choisi</small> {ROLE_NAMES[role] ?? '…'}</p>;
+
 export function DraftCard({ run, p, i, busy, act }) {
+  const roleMode = run.settings.mode === 'role';
   const mine = i === run.you;
   const count = p.champions.length;
   return (
     <article className={`player s${i} ${mine ? 'mine' : ''}`}>
       <TrainerHead p={p} mine={mine} />
+      {roleMode && <ChosenRole role={p.role} />}
+      {roleMode && mine && <RoleChoice run={run} p={p} busy={busy} act={act} />}
       <div className="team">{tiles(p.champions)}{Array.from({ length: STARTERS - count }, (_, n) => <div key={`slot-${n}`} className="slot">?</div>)}</div>
       {count >= STARTERS ? <p className="ok">Starters choisis</p>
         : !mine ? <p className="muted">En train de choisir ({count}/3)</p>
           : p.offer ? <>
             <p>Starter {count + 1} sur 3 : choisis-en un</p>
             <Offer ids={p.offer} busy={busy === 'pick'} onPick={(championId) => act('pick', { championId })} />
-          </> : <button className="primary" disabled={busy === 'spin'} onClick={() => act('spin')}>Lancer la roulette {count + 1}/3</button>}
+          </> : <button className="primary" disabled={busy === 'spin' || (roleMode && !p.role)} onClick={() => act('spin')}>Lancer la roulette {count + 1}/3</button>}
     </article>
   );
 }
@@ -88,6 +108,7 @@ export function PlayerCard({ run, p, i, busy, act, setModal }) {
       <TrainerHead p={p} mine={mine} />
       <p className="rank">{p.snapshot ? p.snapshot.label : 'Non classé en Flex'}</p>
       {run.status === 'active' && run.roles && <p className="role"><small>{run.nextRoles ? 'Rôle suivant' : 'Rôle imposé'}</small> {ROLE_NAMES[(run.nextRoles ?? run.roles).list[i]]}</p>}
+      {run.settings.mode === 'role' && <ChosenRole role={p.role} />}
       {mine ? <p className="wallet">{p.wallet} <small>LP</small></p> : <p className="muted private">Bourse privée</p>}
       <div className="team">{alive.length ? tiles(alive) : <p className="warn">Plus de champion{mine && ' : ouvre une lootbox !'}</p>}</div>
       {mine && run.status === 'active' && <Shop run={run} p={p} busy={busy} act={act} setModal={setModal} />}

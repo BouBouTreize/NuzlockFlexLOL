@@ -9,7 +9,7 @@ import { AuthError, closeSession, findSession, limiter, login, openSession, regi
 import { loadChampions } from './src/champions.js';
 import { DemoRiot } from './src/demo.js';
 import { FailoverRiot } from './src/failover.js';
-import { abandonRun, buyChampion, buyRegionBox, createRun, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, spinRoulette, STARTERS } from './src/game.js';
+import { abandonRun, buyChampion, buyRegionBox, championPool, chooseRole, createRun, isRoleLocked, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, spinRoulette, ROLES, STARTERS } from './src/game.js';
 import { toSnapshot } from './src/lp.js';
 import { REGIONS, RiotClient, RiotError } from './src/riot.js';
 import { ConflictError, Db } from './src/store.js';
@@ -36,6 +36,9 @@ let riot = DEMO ? new DemoRiot() : new RiotClient(process.env.API_RIOT.trim());
 const champions = await loadChampions(dataDir);
 const championIds = champions.list.map((c) => c.id);
 const championRegions = Object.fromEntries(champions.list.map((c) => [c.id, c.region]));
+const championRoles = Object.fromEntries(champions.list.map((c) => [c.id, c.roles]));
+/** Les champions que ce joueur peut obtenir. */
+const pool = (run, seat) => championPool(run, seat, championIds, championRoles);
 
 if (!DEMO && process.env.API_RIOT2?.trim()) {
   // Les comptes Riot déjà connus du site servent à traduire les identifiants vers la clé de secours.
@@ -121,7 +124,7 @@ async function newRun(input, user) {
     players,
     winsPerArena: clamp(input.winsPerArena, 1, 5, 1),
     boxCost: clamp(input.boxCost, 10, 500, 50),
-    mode: input.mode === 'hard' ? 'hard' : 'easy',
+    mode: ['role', 'hard'].includes(input.mode) ? input.mode : 'easy',
   });
   run.ownerId = user.id;
   return run;
@@ -286,20 +289,24 @@ async function api(req, res, path) {
 
 /** Actions d'un joueur : chacune modifie la run et renvoie ce qu'il faut ajouter à la réponse. */
 const actions = {
-  spin: (run, seat) => ({ offer: spinRoulette(run, seat, championIds) }),
+  role(run, seat, input) {
+    chooseRole(run, seat, input.role);
+    return {};
+  },
+  spin: (run, seat) => ({ offer: spinRoulette(run, seat, pool(run, seat)) }),
   async pick(run, seat, input) {
     pickStarter(run, seat, input.championId);
     if (run.status === 'active') await snapshotAll(run);
     return {};
   },
-  box: (run, seat) => ({ offer: openBox(run, seat, championIds, championRegions) }),
-  regionbox: (run, seat, input) => ({ offer: buyRegionBox(run, seat, input.region, championIds, championRegions) }),
+  box: (run, seat) => ({ offer: openBox(run, seat, pool(run, seat), championRegions) }),
+  regionbox: (run, seat, input) => ({ offer: buyRegionBox(run, seat, input.region, pool(run, seat), championRegions) }),
   boxpick(run, seat, input) {
     pickFromBox(run, seat, input.championId);
     return {};
   },
   buy(run, seat, input) {
-    buyChampion(run, seat, input.championId, championIds);
+    buyChampion(run, seat, input.championId, pool(run, seat));
     return {};
   },
   abandon(run) {
@@ -309,8 +316,10 @@ const actions = {
   // Pour essayer seul : les starters des équipiers sont tirés automatiquement.
   async autodraft(run, seat) {
     run.players.forEach((p, i) => {
-      while (i !== seat && run.status === 'draft' && p.champions.length < STARTERS) {
-        pickStarter(run, i, spinRoulette(run, i, championIds)[0]);
+      if (i === seat) return;
+      if (isRoleLocked(run) && !p.role) chooseRole(run, i, ROLES.find((r) => !run.players.some((o) => o.role === r)));
+      while (run.status === 'draft' && p.champions.length < STARTERS) {
+        pickStarter(run, i, spinRoulette(run, i, pool(run, i))[0]);
       }
     });
     if (run.status === 'active') await snapshotAll(run);

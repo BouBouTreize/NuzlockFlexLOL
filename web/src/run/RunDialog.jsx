@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context.js';
 import { byName, ofRegion, plural, portrait, REGION_NAMES, simplify } from '../utils.js';
 
-/** Les champions que l'équipe n'a jamais obtenus, hors ceux de ta lootbox ouverte. */
+/** Les champions que tu peux encore obtenir : jamais obtenus par l'équipe, hors ceux de ta lootbox ouverte. */
 function useUnowned(run) {
   const { config } = useApp();
   const owned = new Set(run.players.flatMap((p) => p.champions.map((c) => c.id)));
-  for (const id of run.players[run.you].boxOffer ?? []) owned.add(id);
-  return config.champions.list.filter((c) => !owned.has(c.id));
+  const me = run.players[run.you];
+  for (const id of me.boxOffer ?? []) owned.add(id);
+  // Mode facile : seuls les champions de ton rôle sont à ta portée.
+  return config.champions.list.filter((c) => !owned.has(c.id) && (run.settings.mode !== 'role' || c.roles.includes(me.role)));
 }
 
 function Reveal({ championId }) {

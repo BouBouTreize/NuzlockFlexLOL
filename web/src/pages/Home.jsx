@@ -31,7 +31,8 @@ export default function Home() {
             {[1, 2, 3, 4].map((n) => <label key={n} className={`seat s${n}`}><span>Équipier {n}</span><input name="teammate" required placeholder="Pseudo#TAG" /></label>)}
           </fieldset>
           <fieldset className="modes"><legend>Difficulté</legend>
-            <label><input type="radio" name="mode" value="easy" defaultChecked /><span><b>Facile</b>Chacun joue le rôle qu’il veut.</span></label>
+            <label><input type="radio" name="mode" value="role" /><span><b>Facile</b>Chacun choisit son rôle et n’obtient que des champions de ce rôle.</span></label>
+            <label><input type="radio" name="mode" value="easy" defaultChecked /><span><b>Normal</b>Tous les champions, chacun joue le rôle qu’il veut.</span></label>
             <label><input type="radio" name="mode" value="hard" /><span><b>Difficile</b>Les rôles sont tirés au hasard à chaque partie.</span></label>
           </fieldset>
           <div className="row">
@@ -51,6 +52,7 @@ export default function Home() {
           <dt>Fin d’arène</dt><dd>Une lootbox gratuite pour chacun, avec uniquement des champions de la région conquise.</dd>
           <dt>Lootbox d’une région</dt><dd>Trois champions de la région de ton choix, pour 1,5 fois le prix d’une lootbox.</dd>
           <dt>Champion au choix</dt><dd>Celui que tu veux, pour 2,5 fois le prix d’une lootbox.</dd>
+          <dt>Mode facile</dt><dd>Chacun choisit un rôle différent avant sa draft. Tous ses champions viennent de ce rôle.</dd>
           <dt>Mode difficile</dt><dd>Un rôle imposé à chacun, retiré après chaque partie. Attendez le nouveau tirage avant de relancer : sinon, ou avec un mauvais rôle, la victoire est annulée.</dd>
           <dt className="bad">Triche</dt><dd>Avec un champion non autorisé, la victoire est annulée. En cas de défaite, il meurt quand même.</dd>
           <dt className="bad">Game over</dt><dd>Un joueur sans champion vivant et sans de quoi ouvrir une lootbox met fin à la run.</dd>

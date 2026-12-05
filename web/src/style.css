@@ -116,6 +116,9 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 .modes input { width: auto; margin-top: .3rem; }
 .modes b { display: block; font: 700 1.1rem var(--pixel); }
 .role { margin: .5rem 0 0; font: 700 1.4rem var(--pixel); }
+.role-choice div { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 .8rem; }
+.role-choice p { margin: .5rem 0 0; }
+.role-choice button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 .role small { display: block; font: 400 .8rem 'Atkinson Hyperlegible', sans-serif; color: var(--muted); }
 
 /* Mes runs */

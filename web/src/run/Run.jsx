@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../context.js';
 import LoadState from '../pages/LoadState.jsx';
-import { plural, STATUS } from '../utils.js';
+import { MODE_NAMES, plural, STATUS } from '../utils.js';
 import History from './History.jsx';
 import { DraftCard, PlayerCard } from './Players.jsx';
 import RunDialog from './RunDialog.jsx';
@@ -26,7 +26,7 @@ export default function Run({ id }) {
     <>
       <section className="head">
         <div><h1>{run.name}</h1>
-          <p className="score"><span className={`status ${run.status}`}>{STATUS[run.status]}</span><span className="status">{run.settings.mode === 'hard' ? 'Difficile' : 'Facile'}</span><b className="ok">{plural(run.wins, 'victoire')}</b><b className="warn">{plural(run.losses, 'défaite')}</b></p></div>
+          <p className="score"><span className={`status ${run.status}`}>{STATUS[run.status]}</span><span className="status">{MODE_NAMES[run.settings.mode]}</span><b className="ok">{plural(run.wins, 'victoire')}</b><b className="warn">{plural(run.losses, 'défaite')}</b></p></div>
         <div className="actions">
           {live && <>
             <span className="live"><i className={`dot ${run.sync?.error ? 'off' : ''}`}></i> Suivi en direct, vérifié à {checked}</span>

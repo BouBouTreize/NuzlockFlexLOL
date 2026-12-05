@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManage, seatOf, viewFor } from '../src/access.js';
 import { findSession, login, openSession, register } from '../src/auth.js';
-import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
+import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, championPool, chooseRole, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
 import { settle, toSnapshot } from '../src/lp.js';
 import { LP_TIMEOUT, syncRun } from '../src/sync.js';
 
@@ -309,4 +309,18 @@ test('lootbox d’une région : 1,5 fois le prix, uniquement cette région', () 
   assert.throws(() => buyRegionBox(run, 0, 'ionia', all, regions), /ouverte/);
   pickFromBox(run, 0, 99);
   assert.equal(player.boxOffer, null);
+});
+
+test('mode facile : chacun un rôle différent, et seulement ses champions', () => {
+  const players = Array.from({ length: 5 }, (_, i) => ({ puuid: `p${i}`, riotId: `J${i}#EUW` }));
+  const run = createRun({ name: 'facile', region: 'euw1', players, mode: 'role' }, 0);
+  const all = Array.from({ length: 40 }, (_, i) => i + 1);
+  const roles = Object.fromEntries(all.map((id) => [id, [id <= 20 ? 'TOP' : 'JUNGLE']]));
+  assert.throws(() => championPool(run, 0, all, roles), /rôle/);
+  chooseRole(run, 0, 'TOP');
+  assert.throws(() => chooseRole(run, 1, 'TOP'), /déjà pris/);
+  chooseRole(run, 1, 'JUNGLE');
+  assert.ok(spinRoulette(run, 0, championPool(run, 0, all, roles)).every((id) => id <= 20));
+  assert.throws(() => chooseRole(run, 0, 'MIDDLE'), /définitif/);
+  assert.ok(spinRoulette(run, 1, championPool(run, 1, all, roles)).every((id) => id > 20));
 });
