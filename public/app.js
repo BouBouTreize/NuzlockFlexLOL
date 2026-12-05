@@ -197,7 +197,7 @@ function home() {
         </fieldset>
         <div class="row">
           <label>Victoires par arène<input name="winsPerArena" type="number" min="1" max="5" value="1"></label>
-          <label>Prix d’une lootbox en LP<input name="boxCost" type="number" min="10" max="500" value="50"></label>
+          <label>Prix d’une lootbox en LP<input name="boxCost" type="number" min="10" max="500" value="20"></label>
         </div>
         <button class="primary big">Commencer l’aventure</button>
       </form>

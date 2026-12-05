@@ -43,7 +43,7 @@ export function buildStages(winsPerArena, rng = randomInt) {
   ];
 }
 
-export function createRun({ name, region, players, winsPerArena = 1, boxCost = 50, mode = 'easy' }, now = Date.now()) {
+export function createRun({ name, region, players, winsPerArena = 1, boxCost = 20, mode = 'easy' }, now = Date.now()) {
   if (players.length !== TEAM_SIZE) throw new GameError('Il faut exactement 5 comptes Riot.');
   if (new Set(players.map((p) => p.puuid)).size !== TEAM_SIZE) {
     throw new GameError('Le même compte est présent plusieurs fois.');
