@@ -60,6 +60,8 @@ const REGION_NAMES = {
   zaun: 'Zaun', 'mount-targon': 'Targon', freljord: 'Freljord', noxus: 'Noxus',
   // Sans arène : ces régions ne servent qu'aux lootbox achetées.
   shurima: 'Shurima', 'shadow-isles': 'Îles Obscures', void: 'Néant', ixtal: 'Ixtal', 'bandle-city': 'Bandle',
+  // Tous les champions sans région attitrée.
+  runeterra: 'Runeterra',
 };
 const OF_REGION = { 'shadow-isles': 'des Îles Obscures', void: 'du Néant' };
 const ofRegion = (region) => OF_REGION[region] ?? `${/^[aeiou]/i.test(REGION_NAMES[region]) ? 'd’' : 'de '}${REGION_NAMES[region]}`;
@@ -353,7 +355,7 @@ function shop(p, cost) {
     : p.freeBoxes.length ? `<button class="gift" data-action="box">${boxName(p.freeBoxes[0])} <b class="price">offerte</b></button>
       ${p.freeBoxes.length > 1 ? `<p class="muted">Ensuite : ${p.freeBoxes.slice(1).map((r) => REGION_NAMES[r] ?? 'toutes régions').join(', ')}</p>` : ''}`
     : `<button class="primary" data-action="box" ${p.wallet < cost ? 'disabled' : ''}>Ouvrir une lootbox ${price(cost)}</button>`}
-    <button data-action="regions" ${p.boxOffer || p.wallet < run.regionCost ? 'disabled' : ''}>Lootbox d’une région ${price(run.regionCost)}</button>
+    <button data-action="regions">Lootbox d’une région ${price(run.regionCost)}</button>
     <button data-action="catalog" ${p.wallet < run.directCost ? 'disabled' : ''}>Champion au choix ${price(run.directCost)}</button>
   </div>`;
 }
@@ -497,14 +499,31 @@ function showRegions() {
   dialogContent.innerHTML = `<h2>Lootbox d’une région pour ${run.regionCost} LP</h2>
     <div class="regions">${regions.map((r) => `<button data-region="${r.id}" ${r.count ? '' : 'disabled'}>
       ${esc(REGION_NAMES[r.id])}<small>${plural(r.count, 'champion')}</small></button>`).join('')}</div>`;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
+}
+
+/** Contenu possible d'une lootbox de région, avant de la payer. */
+function showRegion(region) {
+  const list = unowned().filter((c) => c.region === region).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const me = run.players[run.you];
+  const blocked = me.boxOffer ? 'Choisis d’abord un champion de ta lootbox ouverte.'
+    : me.wallet < run.regionCost ? `Il te manque ${run.regionCost - me.wallet} LP.` : '';
+  dialogContent.innerHTML = `<h2>Lootbox ${ofRegion(region)}</h2>
+    <p>${plural(list.length, 'champion')} possible${list.length > 1 ? 's' : ''} : la lootbox en propose ${Math.min(3, list.length)}, tu en gardes un.</p>
+    <ul class="catalog contents">${list.map((c) => `<li><img src="${icon(c.id)}" alt="" loading="lazy"><span>${esc(c.name)}</span></li>`).join('')}</ul>
+    ${blocked ? `<p class="muted">${blocked}</p>` : ''}
+    <div class="choice">
+      <button data-back>Retour aux régions</button>
+      <button class="primary" data-open="${region}" ${blocked ? 'disabled' : ''}>Ouvrir <b class="price">${run.regionCost} LP</b></button>
+    </div>`;
 }
 
 dialogContent.addEventListener('click', async (e) => {
-  const button = e.target.closest('.regions button');
+  const button = e.target.closest('.regions button, [data-back], [data-open]');
   if (!button || !run) return;
-  const { region } = button.dataset;
-  if (!confirm(`Ouvrir une lootbox ${ofRegion(region)} pour ${run.regionCost} LP ?`)) return;
+  if (button.hasAttribute('data-back')) return showRegions();
+  if (button.dataset.region) return showRegion(button.dataset.region);
+  const region = button.dataset.open;
   button.disabled = true;
   const { id } = run;
   try {
