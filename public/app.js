@@ -128,8 +128,8 @@ function fallenParty() {
 function authPage() {
   app.innerHTML = `<div class="auth">
     <section class="pitch">
-      <h1>Perdez la partie, enterrez vos champions.</h1>
-      <p>Un Nuzlocke à cinq en Flex classée. Huit arènes, une Ligue, et aucune résurrection.</p>
+      <h1>Nuzlol Challenge FLEXIBLE!!!</h1>
+      <p>Nuzlocke à cinq en Flex classée. Huit arènes, une Ligue, et aucune résurrection.</p>
       ${fallenParty()}
     </section>
     <section class="frame gate">
