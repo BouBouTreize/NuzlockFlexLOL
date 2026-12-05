@@ -39,7 +39,7 @@ a { color: var(--text); }
 main { max-width: 1320px; margin: 0 auto; padding: 2rem 1.2rem 4rem; }
 
 /* En-tête */
-body > header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: .8rem 1.5rem; background: var(--ink); color: #fff; border-bottom: 5px solid var(--red); }
+#root > header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: .8rem 1.5rem; background: var(--ink); color: #fff; border-bottom: 5px solid var(--red); }
 .logo { display: flex; align-items: center; gap: .6rem; color: #fff; text-decoration: none; font: 700 1.6rem var(--pixel); }
 .logo svg { width: 2rem; height: 2rem; }
 #demo-tag { background: var(--gold); color: var(--ink); padding: .1rem .6rem; font: 700 .85rem var(--pixel); }
@@ -201,7 +201,6 @@ summary { cursor: pointer; font: 500 1rem var(--pixel); }
 .card:nth-child(5) { animation-delay: .48s; }
 .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card span { position: absolute; inset: auto 0 0; background: var(--ink); color: #fff; padding: .3rem .2rem; font: 500 .85rem var(--pixel); text-align: center; }
-.roulette.seen .card { animation: none; }
 @keyframes flip { from { transform: rotateY(90deg); } }
 
 /* Journal de combat */

@@ -17,6 +17,8 @@ npm test
 
 Puis ouvrir http://localhost:3000.
 
+Le front (React + Vite) est dans `web/` ; `npm start` et `npm run demo` le construisent dans `dist/` avant de lancer le serveur. Pour le modifier avec rechargement instantané, laisser le serveur tourner et lancer `npm run dev` dans un second terminal, puis ouvrir http://localhost:5173.
+
 Pour la démo (sans Riot : comptes fictifs et boutons pour simuler les parties), il faut une base séparée :
 
 ```bash

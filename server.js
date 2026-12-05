@@ -331,9 +331,9 @@ async function snapshotAll(run) {
 
 // Chemins écrits en toutes lettres pour que Vercel embarque les fichiers.
 const FILES = {
-  '/': [new URL('./public/index.html', import.meta.url), 'text/html'],
-  '/app.js': [new URL('./public/app.js', import.meta.url), 'text/javascript'],
-  '/style.css': [new URL('./public/style.css', import.meta.url), 'text/css'],
+  '/': [new URL('./dist/index.html', import.meta.url), 'text/html'],
+  '/assets/index.js': [new URL('./dist/assets/index.js', import.meta.url), 'text/javascript'],
+  '/assets/index.css': [new URL('./dist/assets/index.css', import.meta.url), 'text/css'],
 };
 
 export default async function handler(req, res) {
