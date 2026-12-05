@@ -69,6 +69,7 @@ Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ou
 - Défaite : les champions joués meurent.
 - Lootbox (50 LP par défaut) : 3 champions aléatoires que l’équipe n’a jamais eus, le joueur en garde un.
 - Fin d’arène : chaque joueur reçoit une lootbox gratuite contenant uniquement des champions de la région de l’arène (pas pour les matchs de la Ligue). S’il n’en reste aucun, elle s’ouvre à tous les champions. Ces lootbox ne réservent pas leurs champions : le premier qui choisit l’emporte. Les régions sont dans `src/regions.json`.
+- Lootbox d’une région : 3 champions de la région choisie, pour 1,5 fois le prix d’une lootbox (75 LP par défaut). Comme celles d’arène, elle ne réserve pas ses champions.
 - Champion au choix : n’importe quel champion jamais obtenu, pour 2,5 fois le prix d’une lootbox (125 LP par défaut).
 - Champion non autorisé : la victoire est annulée ; en cas de défaite, le champion joué meurt quand même (il ne pourra plus être obtenu).
 - La run est perdue si un joueur n’a plus de champion vivant ni assez de LP pour une lootbox.

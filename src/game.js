@@ -6,6 +6,7 @@ export const STARTERS = 3;
 export const ROULETTE_SIZE = 5;
 export const BOX_SIZE = 3;
 export const DIRECT_FACTOR = 2.5;
+export const REGION_FACTOR = 1.5;
 export const DEFAULT_LP = 20;
 /** Postes au sens de match-v5 (teamPosition). */
 export const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
@@ -142,6 +143,7 @@ function pay(player, cost) {
 const obtain = (player, id, source, now) => player.champions.push({ id, source, obtainedAt: now, diedAt: null });
 
 export const directCost = (run) => Math.ceil(run.settings.boxCost * DIRECT_FACTOR);
+export const regionCost = (run) => Math.ceil(run.settings.boxCost * REGION_FACTOR);
 
 /**
  * Ouvre une lootbox (offerte s'il en reste, payante sinon) et propose 3 champions.
@@ -164,6 +166,19 @@ export function openBox(run, index, allIds, regions = {}, rng = randomInt) {
   player.boxOffer = offer;
   player.boxRegion = local.length ? wanted : null;
   return offer;
+}
+
+/** Lootbox d'une région au choix, 1,5 fois le prix. Comme celles d'arène, elle ne réserve pas ses champions. */
+export function buyRegionBox(run, index, region, allIds, regions, rng = randomInt) {
+  requireActive(run);
+  const player = getPlayer(run, index);
+  if (player.boxOffer) throw new GameError('Choisis d’abord un champion de ta lootbox ouverte.');
+  const local = availableChampions(run, allIds).filter((id) => region && regions[id] === region);
+  if (!local.length) throw new GameError('Plus aucun champion disponible dans cette région.');
+  pay(player, regionCost(run));
+  player.boxOffer = draw(local, BOX_SIZE, rng);
+  player.boxRegion = region;
+  return player.boxOffer;
 }
 
 export function pickFromBox(run, index, championId, now = Date.now()) {

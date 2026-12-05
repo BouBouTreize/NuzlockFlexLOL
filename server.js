@@ -9,7 +9,7 @@ import { AuthError, closeSession, findSession, limiter, login, openSession, regi
 import { loadChampions } from './src/champions.js';
 import { DemoRiot } from './src/demo.js';
 import { FailoverRiot } from './src/failover.js';
-import { abandonRun, buyChampion, createRun, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, spinRoulette, STARTERS } from './src/game.js';
+import { abandonRun, buyChampion, buyRegionBox, createRun, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, spinRoulette, STARTERS } from './src/game.js';
 import { toSnapshot } from './src/lp.js';
 import { REGIONS, RiotClient, RiotError } from './src/riot.js';
 import { ConflictError, Db } from './src/store.js';
@@ -293,6 +293,7 @@ const actions = {
     return {};
   },
   box: (run, seat) => ({ offer: openBox(run, seat, championIds, championRegions) }),
+  regionbox: (run, seat, input) => ({ offer: buyRegionBox(run, seat, input.region, championIds, championRegions) }),
   boxpick(run, seat, input) {
     pickFromBox(run, seat, input.championId);
     return {};

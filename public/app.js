@@ -58,8 +58,12 @@ const splash = (id) => `https://ddragon.leagueoflegends.com/cdn/img/champion/spl
 const REGION_NAMES = {
   demacia: 'Demacia', bilgewater: 'Bilgewater', piltover: 'Piltover', ionia: 'Ionia',
   zaun: 'Zaun', 'mount-targon': 'Targon', freljord: 'Freljord', noxus: 'Noxus',
+  // Sans arène : ces régions ne servent qu'aux lootbox achetées.
+  shurima: 'Shurima', 'shadow-isles': 'Îles Obscures', void: 'Néant', ixtal: 'Ixtal', 'bandle-city': 'Bandle',
 };
-const boxName = (region) => (region ? `Lootbox ${/^[aeiou]/i.test(REGION_NAMES[region]) ? 'd’' : 'de '}${REGION_NAMES[region]}` : 'Lootbox gratuite');
+const OF_REGION = { 'shadow-isles': 'des Îles Obscures', void: 'du Néant' };
+const ofRegion = (region) => OF_REGION[region] ?? `${/^[aeiou]/i.test(REGION_NAMES[region]) ? 'd’' : 'de '}${REGION_NAMES[region]}`;
+const boxName = (region) => (region ? `Lootbox ${ofRegion(region)}` : 'Lootbox gratuite');
 
 // Les huit badges, dans l'ordre de REGION_NAMES : une couleur et une forme par région.
 const BADGES = [
@@ -204,6 +208,7 @@ function home() {
         <dt>Lootbox</dt><dd>Trois champions jamais obtenus par l’équipe, tu en gardes un.</dd>
         <dt>Arènes</dt><dd>Leur ordre est tiré au hasard à chaque run.</dd>
         <dt>Fin d’arène</dt><dd>Une lootbox gratuite pour chacun, avec uniquement des champions de la région conquise.</dd>
+        <dt>Lootbox d’une région</dt><dd>Trois champions de la région de ton choix, pour 1,5 fois le prix d’une lootbox.</dd>
         <dt>Champion au choix</dt><dd>Celui que tu veux, pour 2,5 fois le prix d’une lootbox.</dd>
         <dt>Mode difficile</dt><dd>Un rôle imposé à chacun, retiré après chaque partie. Attendez le nouveau tirage avant de relancer : sinon, ou avec un mauvais rôle, la victoire est annulée.</dd>
         <dt class="bad">Triche</dt><dd>Avec un champion non autorisé, la victoire est annulée. En cas de défaite, il meurt quand même.</dd>
@@ -348,6 +353,7 @@ function shop(p, cost) {
     : p.freeBoxes.length ? `<button class="gift" data-action="box">${boxName(p.freeBoxes[0])} <b class="price">offerte</b></button>
       ${p.freeBoxes.length > 1 ? `<p class="muted">Ensuite : ${p.freeBoxes.slice(1).map((r) => REGION_NAMES[r] ?? 'toutes régions').join(', ')}</p>` : ''}`
     : `<button class="primary" data-action="box" ${p.wallet < cost ? 'disabled' : ''}>Ouvrir une lootbox ${price(cost)}</button>`}
+    <button data-action="regions" ${p.boxOffer || p.wallet < run.regionCost ? 'disabled' : ''}>Lootbox d’une région ${price(run.regionCost)}</button>
     <button data-action="catalog" ${p.wallet < run.directCost ? 'disabled' : ''}>Champion au choix ${price(run.directCost)}</button>
   </div>`;
 }
@@ -438,6 +444,7 @@ app.addEventListener('click', async (e) => {
   if (!button || !run) return;
   const { action } = button.dataset;
   if (action === 'catalog') return showCatalog();
+  if (action === 'regions') return showRegions();
   if (action === 'abandon' && !confirm('Abandonner définitivement cette run ?')) return;
   button.disabled = true;
   const id = run.id;
@@ -473,11 +480,49 @@ function showReveal(id) {
   if (!dialog.open) dialog.showModal();
 }
 
-/** Boutique du champion au choix : tout ce que l'équipe n'a jamais obtenu. */
-function showCatalog() {
+/** Les champions que l'équipe n'a jamais obtenus, hors ceux de ta lootbox ouverte. */
+function unowned() {
   const owned = new Set(run.players.flatMap((p) => p.champions.map((c) => c.id)));
   for (const id of run.players[run.you].boxOffer ?? []) owned.add(id);
-  const list = config.champions.list.filter((c) => !owned.has(c.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  return config.champions.list.filter((c) => !owned.has(c.id));
+}
+
+/** Choix de la région d'une lootbox achetée. */
+function showRegions() {
+  const left = unowned();
+  const regions = Object.keys(REGION_NAMES)
+    .map((id) => ({ id, count: left.filter((c) => c.region === id).length }))
+    .sort((a, b) => REGION_NAMES[a.id].localeCompare(REGION_NAMES[b.id], 'fr'));
+  dialog.classList.add('wide');
+  dialogContent.innerHTML = `<h2>Lootbox d’une région pour ${run.regionCost} LP</h2>
+    <div class="regions">${regions.map((r) => `<button data-region="${r.id}" ${r.count ? '' : 'disabled'}>
+      ${esc(REGION_NAMES[r.id])}<small>${plural(r.count, 'champion')}</small></button>`).join('')}</div>`;
+  dialog.showModal();
+}
+
+dialogContent.addEventListener('click', async (e) => {
+  const button = e.target.closest('.regions button');
+  if (!button || !run) return;
+  const { region } = button.dataset;
+  if (!confirm(`Ouvrir une lootbox ${ofRegion(region)} pour ${run.regionCost} LP ?`)) return;
+  button.disabled = true;
+  const { id } = run;
+  try {
+    const result = await api(`/runs/${id}/regionbox`, { region });
+    if (run?.id !== id) return;
+    run = result.run;
+    // Les champions à choisir apparaissent sur ta carte.
+    dialog.close();
+    renderRun();
+  } catch (err) {
+    dialog.close();
+    toast(err.message);
+  }
+});
+
+/** Boutique du champion au choix : tout ce que l'équipe n'a jamais obtenu. */
+function showCatalog() {
+  const list = unowned().sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   dialog.classList.add('wide');
   dialogContent.innerHTML = `<h2>Champion au choix pour ${run.directCost} LP</h2>
     <input type="search" placeholder="Rechercher un champion" aria-label="Rechercher un champion" autofocus>

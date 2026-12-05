@@ -126,6 +126,11 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
 .chips span { background: var(--seat); color: #fff; padding: 0 .5rem; border-radius: 3px; font-size: .85rem; }
 
+/* Choix d'une région */
+.regions { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .7rem; margin: .9rem 0; }
+.regions button { flex-direction: column; }
+.regions small { font: 400 .8rem 'Atkinson Hyperlegible', sans-serif; opacity: .75; }
+
 /* Administration */
 .scroll { overflow-x: auto; margin-top: 1rem; }
 .accounts { width: 100%; border-collapse: collapse; }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManage, seatOf, viewFor } from '../src/access.js';
 import { findSession, login, openSession, register } from '../src/auth.js';
-import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
+import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
 import { settle, toSnapshot } from '../src/lp.js';
 import { LP_TIMEOUT, syncRun } from '../src/sync.js';
 
@@ -291,4 +291,22 @@ test('mode difficile : rôles tirés, vérifiés puis retirés', () => {
 test('mode facile : aucun rôle imposé', () => {
   const run = draftedRun();
   assert.equal(run.roles, null);
+});
+
+test('lootbox d’une région : 1,5 fois le prix, uniquement cette région', () => {
+  const run = draftedRun();
+  const all = Array.from({ length: 100 }, (_, i) => i + 1);
+  const regions = Object.fromEntries(all.map((id) => [id, id > 98 ? 'void' : 'ionia']));
+  const player = run.players[0];
+  player.wallet = 74;
+  assert.throws(() => buyRegionBox(run, 0, 'void', all, regions), /75 LP/);
+  player.wallet = 200;
+  assert.throws(() => buyRegionBox(run, 0, 'nulle-part', all, regions), /Plus aucun/);
+  assert.equal(player.wallet, 200);
+  assert.deepEqual([...buyRegionBox(run, 0, 'void', all, regions)].sort((a, b) => a - b), [99, 100]);
+  assert.equal(player.wallet, 125);
+  assert.equal(player.boxRegion, 'void');
+  assert.throws(() => buyRegionBox(run, 0, 'ionia', all, regions), /ouverte/);
+  pickFromBox(run, 0, 99);
+  assert.equal(player.boxOffer, null);
 });

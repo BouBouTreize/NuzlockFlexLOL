@@ -1,5 +1,5 @@
 // Qui voit quoi : chaque joueur d'une run n'agit que sur sa propre place.
-import { currentStageIndex, directCost } from './game.js';
+import { currentStageIndex, directCost, regionCost } from './game.js';
 
 /** Place de l'utilisateur dans la run (par son compte Riot vérifié), ou -1. */
 export const seatOf = (run, user) => (user?.riot ? run.players.findIndex((p) => p.puuid === user.riot.puuid) : -1);
@@ -15,6 +15,7 @@ export function viewFor(run, user, isRegistered, sync = null) {
     ...rest,
     stageIndex: currentStageIndex(run),
     directCost: directCost(run),
+    regionCost: regionCost(run),
     you: seat,
     canManage: canManage(run, user),
     players: players.map(({ puuid, offer, boxOffer, boxRegion, freeBoxes, wallet, ...p }, i) => ({
