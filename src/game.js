@@ -92,6 +92,33 @@ export function availableChampions(run, allIds) {
   return allIds.filter((id) => !taken.has(id));
 }
 
+/** Les comptes Riot d'une place : celui inscrit à la création, puis les autres comptes du joueur. */
+export const accountsOf = (player) => [player, ...(player.alts ?? [])];
+
+/** Une partie ne compte avec un compte que s'il était lié à la place quand elle a commencé. */
+export const playableAt = (account, time) => (account.since ?? 0) <= time && time < (account.until ?? Infinity);
+
+/**
+ * Remplace les comptes secondaires d'une place par ceux de son joueur. Un compte retiré est daté, pas effacé :
+ * les parties déjà jouées avec lui comptent encore, sinon il suffirait de le dissocier pour annuler une défaite.
+ */
+export function setAlternates(run, index, accounts, now = Date.now()) {
+  const player = getPlayer(run, index);
+  const before = player.alts ?? [];
+  const wanted = accounts.filter((a) => !run.players.some((p) => p.puuid === a.puuid));
+  const kept = before.map((old) => {
+    if (wanted.some((a) => a.puuid === old.puuid)) {
+      const { until, ...active } = old;
+      return active;
+    }
+    return { ...old, until: old.until ?? now };
+  });
+  const added = wanted.filter((a) => !before.some((old) => old.puuid === a.puuid))
+    .map((a) => ({ puuid: a.puuid, riotId: a.riotId, snapshot: null, since: now }));
+  player.alts = [...kept, ...added];
+  return added;
+}
+
 export const aliveChampions = (player) => player.champions.filter((c) => !c.diedAt);
 
 function getPlayer(run, index) {
@@ -303,7 +330,7 @@ export function applyMatch(run, match, gains, now = Date.now()) {
     freeBox,
     early,
     players: lines.map((l) => ({
-      riotId: l.player.riotId,
+      riotId: match.riotIds?.[lines.indexOf(l)] ?? l.player.riotId,
       championId: l.championId,
       illegal: !l.owned,
       role: l.role,

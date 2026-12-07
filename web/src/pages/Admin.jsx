@@ -11,7 +11,7 @@ function Account({ u, hidden, onDone }) {
   const act = (action) => {
     const question = action === 'delete'
       ? `Supprimer définitivement le compte « ${u.username} » ? Ses runs sont conservées.`
-      : `Dissocier le Riot ID de « ${u.username} » ? Il n’aura plus accès à ses runs tant qu’il ne l’aura pas réassocié.`;
+      : `Dissocier tous les comptes Riot de « ${u.username} » ?`;
     if (!confirm(question)) return;
     run(async () => {
       await api(`/admin/users/${u.id}/${action}`, {});
@@ -23,10 +23,10 @@ function Account({ u, hidden, onDone }) {
   return (
     <tr hidden={hidden}>
       <td><b>{u.username}</b>{u.you && <> <span className="status">Toi</span></>}{u.admin && <> <span className="status active">Admin</span></>}</td>
-      <td>{u.riot ? <>{u.riot.riotId} <small className="muted">{u.riot.region}</small></> : <span className="muted">Aucun</span>}</td>
+      <td>{u.riots.length ? u.riots.map((r) => <div key={r.riotId}>{r.riotId} <small className="muted">{r.region}</small></div>) : <span className="muted">Aucun</span>}</td>
       <td>{u.runs}</td>
       <td><div className="actions">
-        {u.riot && <button disabled={pending} onClick={() => act('unlink')}>Dissocier</button>}
+        {u.riots.length > 0 && <button disabled={pending} onClick={() => act('unlink')}>Dissocier</button>}
         {!u.you && <button className="danger" disabled={pending} onClick={() => act('delete')}>Supprimer</button>}
       </div></td>
     </tr>
@@ -45,7 +45,7 @@ export default function Admin() {
       <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un identifiant ou un Riot ID" aria-label="Rechercher un compte" />
       <div className="scroll"><table className="accounts">
         <thead><tr><th>Identifiant</th><th>Riot ID</th><th>Runs</th><th>Actions</th></tr></thead>
-        <tbody>{users.map((u) => <Account key={u.id} u={u} onDone={reload} hidden={!simplify(`${u.username} ${u.riot?.riotId ?? ''}`).includes(query)} />)}</tbody>
+        <tbody>{users.map((u) => <Account key={u.id} u={u} onDone={reload} hidden={!simplify(`${u.username} ${u.riots.map((r) => r.riotId).join(' ')}`).includes(query)} />)}</tbody>
       </table></div>
     </section>
   );

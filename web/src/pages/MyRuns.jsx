@@ -28,7 +28,7 @@ export default function MyRuns() {
         <Section title="En cours" runs={ongoing} />
         <Section title="Terminées" runs={runs.filter((r) => !ongoing.includes(r))} />
       </> : (
-        <section className="frame narrow"><p>Aucune run pour <b>{user.riot.riotId}</b>.</p><a className="button primary" href="#/">Lancer une run</a></section>
+        <section className="frame narrow"><p>Aucune run pour <b>{user.riots.map((r) => r.riotId).join(', ')}</b>.</p><a className="button primary" href="#/">Lancer une run</a></section>
       )}
     </>
   );

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 import { migrateRun } from '../src/game.js';
-import { Db, riotColumns } from '../src/store.js';
+import { Db } from '../src/store.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 try { process.loadEnvFile(join(root, '.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -27,7 +27,7 @@ for (const u of read('users.json')) {
   await prisma.user.create({
     data: {
       id: u.id, username: u.username, usernameKey: u.username.toLowerCase(), salt: u.salt, hash: u.hash,
-      ...riotColumns(u.riot),
+      ...(u.riot && { accounts: { create: [{ puuid: u.riot.puuid, riotId: u.riot.riotId, region: u.riot.region }] } }),
       sessions: { create: u.sessions.map((s) => ({ hash: s.hash, expires: new Date(s.expires) })) },
     },
   });

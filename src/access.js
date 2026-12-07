@@ -1,8 +1,13 @@
 // Qui voit quoi : chaque joueur d'une run n'agit que sur sa propre place.
-import { currentStageIndex, directCost, regionCost } from './game.js';
+import { accountsOf, currentStageIndex, directCost, regionCost } from './game.js';
 
-/** Place de l'utilisateur dans la run (par son compte Riot vérifié), ou -1. */
-export const seatOf = (run, user) => (user?.riot ? run.players.findIndex((p) => p.puuid === user.riot.puuid) : -1);
+/** Place de l'utilisateur dans la run (par l'un de ses comptes Riot), ou -1. */
+export function seatOf(run, user) {
+  const mine = new Set(user?.riots?.map((r) => r.puuid));
+  // La place inscrite à son nom passe avant celle où il n'apparaît qu'en compte secondaire.
+  const main = run.players.findIndex((p) => mine.has(p.puuid));
+  return main !== -1 ? main : run.players.findIndex((p) => (p.alts ?? []).some((a) => !a.until && mine.has(a.puuid)));
+}
 
 // Les runs créées avant les comptes n'ont pas de créateur : tous leurs joueurs peuvent les gérer.
 export const canManage = (run, user) => seatOf(run, user) !== -1 && (!run.ownerId || run.ownerId === user.id);
@@ -18,9 +23,11 @@ export function viewFor(run, user, isRegistered, sync = null) {
     regionCost: regionCost(run),
     you: seat,
     canManage: canManage(run, user),
-    players: players.map(({ puuid, offer, boxOffer, boxRegion, freeBoxes, wallet, ...p }, i) => ({
+    players: players.map(({ puuid, alts, offer, boxOffer, boxRegion, freeBoxes, wallet, ...p }, i) => ({
       ...p,
-      registered: isRegistered(puuid),
+      registered: accountsOf(players[i]).some((a) => !a.until && isRegistered(a.puuid)),
+      // Les identifiants Riot internes ne sortent pas du serveur.
+      accounts: accountsOf(players[i]).filter((a) => !a.until).map(({ riotId, snapshot }) => ({ riotId, snapshot })),
       ...(i === seat ? { offer, boxOffer, boxRegion, freeBoxes, wallet } : {}),
     })),
     sync,

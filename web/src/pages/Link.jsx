@@ -1,27 +1,31 @@
-import { api } from '../api.js';
 import { useApp } from '../context.js';
 import { usePending } from '../hooks.js';
+import { api } from '../api.js';
+import RiotForm from '../RiotForm.jsx';
+import { MAX_RIOT_ACCOUNTS } from '../utils.js';
 
-export default function Link() {
-  const { config, setUser, toast } = useApp();
+function Account({ account }) {
+  const { setUser, toast } = useApp();
   const [pending, run] = usePending(toast);
-  const submit = (e) => {
-    e.preventDefault();
-    const form = new FormData(e.target);
-    run(async () => {
-      const { user } = await api('/riot/link', { riotId: form.get('riotId'), region: form.get('region') });
-      setUser(user);
-    });
+  const unlink = () => {
+    if (!confirm(`Dissocier ${account.riotId} ? Les parties jouées avec ce compte ne compteront plus.`)) return;
+    run(async () => setUser((await api('/riot/unlink', { riotId: account.riotId })).user));
   };
   return (
+    <li><span><b>{account.riotId}</b> <small className="muted">{account.region}</small></span>
+      <button className="danger" disabled={pending} onClick={unlink}>Dissocier</button></li>
+  );
+}
+
+export default function Link() {
+  const { user } = useApp();
+  const { riots } = user;
+  return (
     <section className="frame narrow">
-      <h1>Associe ton compte Riot</h1>
-      <p className="muted">Un compte Riot ne peut être associé qu’à un seul compte du site.</p>
-      <form className="stack" onSubmit={submit}>
-        <label>Riot ID<input name="riotId" placeholder="Pseudo#TAG" required /></label>
-        <label>Région<select name="region">{config.regions.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></label>
-        <button className="primary" disabled={pending}>Associer</button>
-      </form>
+      <h1>{riots.length ? 'Mes comptes Riot' : 'Associe ton compte Riot'}</h1>
+      <p className="muted">Jusqu’à {MAX_RIOT_ACCOUNTS} comptes : dans tes runs, tu peux jouer avec n’importe lequel de la même région. Un compte Riot ne peut être associé qu’à un seul compte du site.</p>
+      {riots.length > 0 && <ul className="riots">{riots.map((r) => <Account key={r.riotId} account={r} />)}</ul>}
+      {riots.length < MAX_RIOT_ACCOUNTS && <RiotForm />}
     </section>
   );
 }

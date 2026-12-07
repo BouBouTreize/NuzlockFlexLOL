@@ -1,4 +1,5 @@
 export const STARTERS = 3;
+export const MAX_RIOT_ACCOUNTS = 3;
 
 export const REGION_NAMES = {
   demacia: 'Demacia', bilgewater: 'Bilgewater', piltover: 'Piltover', ionia: 'Ionia',

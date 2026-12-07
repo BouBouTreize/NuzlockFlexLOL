@@ -1,6 +1,6 @@
 // Faux client Riot pour essayer le site sans clé ni parties réelles (npm run demo).
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import { aliveChampions } from './game.js';
+import { accountsOf, aliveChampions } from './game.js';
 import { FLEX_QUEUE_ID } from './riot.js';
 
 export class DemoRiot {
@@ -35,16 +35,19 @@ export class DemoRiot {
     for (const player of run.players) {
       const alive = aliveChampions(player);
       const champion = alive.length ? alive[randomInt(alive.length)].id : 1;
-      await this.getFlexEntry(run.region, player.puuid);
-      const entry = this.#entries.get(player.puuid);
+      // Un compte au hasard parmi ceux de la place, pour essayer les comptes multiples.
+      const linked = accountsOf(player).filter((a) => !a.until);
+      const account = linked[randomInt(linked.length)];
+      await this.getFlexEntry(run.region, account.puuid);
+      const entry = this.#entries.get(account.puuid);
       // Le classement fictif suit celui de la run, même après un redémarrage.
-      entry.losses += Math.max(0, (player.snapshot?.games ?? 0) - entry.wins - entry.losses);
+      entry.losses += Math.max(0, (account.snapshot?.games ?? 0) - entry.wins - entry.losses);
       const lp = randomInt(18, 31);
       if (win) { entry.wins += 1; entry.leaguePoints += lp; }
       else { entry.losses += 1; entry.leaguePoints -= lp; }
       if (entry.leaguePoints >= 100) { entry.leaguePoints -= 100; entry.rank = { IV: 'III', III: 'II', II: 'I', I: 'I' }[entry.rank]; }
       entry.leaguePoints = Math.max(0, entry.leaguePoints);
-      participants.push({ puuid: player.puuid, teamId: 100, championId: champion, teamPosition: run.roles?.list[participants.length] ?? '', win, gameEndedInEarlySurrender: false });
+      participants.push({ puuid: account.puuid, teamId: 100, championId: champion, teamPosition: run.roles?.list[participants.length] ?? '', win, gameEndedInEarlySurrender: false });
     }
     const now = Date.now();
     this.#matches.set(id, {

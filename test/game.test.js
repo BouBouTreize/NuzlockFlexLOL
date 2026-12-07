@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManage, seatOf, viewFor } from '../src/access.js';
 import { findSession, login, openSession, register } from '../src/auth.js';
-import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, championPool, chooseRole, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
+import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, championPool, chooseRole, setAlternates, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
 import { settle, toSnapshot } from '../src/lp.js';
 import { LP_TIMEOUT, syncRun } from '../src/sync.js';
 
@@ -175,13 +175,13 @@ test('accès : bourse et roulette privées, abandon réservé au créateur', () 
   const run = newRun();
   run.ownerId = 'u0';
   spinRoulette(run, 0, ids);
-  const me = { id: 'u0', riot: { puuid: 'p0' } };
-  const mate = { id: 'u1', riot: { puuid: 'p1' } };
+  const me = { id: 'u0', riots: [{ puuid: 'p0' }] };
+  const mate = { id: 'u1', riots: [{ puuid: 'p1' }] };
   const other = viewFor(run, mate, () => true);
   assert.equal(other.you, 1);
   assert.ok(!('offer' in other.players[0]) && !('wallet' in other.players[0]));
   assert.equal(viewFor(run, me, () => true).players[0].offer.length, 5);
-  assert.equal(seatOf(run, { id: 'x', riot: { puuid: 'inconnu' } }), -1);
+  assert.equal(seatOf(run, { id: 'x', riots: [{ puuid: 'inconnu' }] }), -1);
   assert.ok(canManage(run, me) && !canManage(run, mate));
 });
 
@@ -323,4 +323,37 @@ test('mode facile : chacun un rôle différent, et seulement ses champions', () 
   assert.ok(spinRoulette(run, 0, championPool(run, 0, all, roles)).every((id) => id <= 20));
   assert.throws(() => chooseRole(run, 0, 'MIDDLE'), /définitif/);
   assert.ok(spinRoulette(run, 1, championPool(run, 1, all, roles)).every((id) => id > 20));
+});
+
+test('comptes multiples : la partie compte avec un compte secondaire, mais pas avant son ajout', async () => {
+  const run = draftedRun();
+  const [added] = setAlternates(run, 0, [{ puuid: 'smurf', riotId: 'Smurf#EUW' }], 5000);
+  added.snapshot = { total: 500, games: 3 };
+  assert.equal(seatOf(run, { riots: [{ puuid: 'smurf' }] }), 0);
+  const puuids = ['smurf', 'p1', 'p2', 'p3', 'p4'];
+  const match = (id, start) => ({
+    metadata: { matchId: id },
+    info: {
+      queueId: 440, gameStartTimestamp: start, gameEndTimestamp: start + 1, gameDuration: 1800,
+      participants: puuids.map((puuid, i) => ({ puuid, teamId: 100, championId: run.players[i].champions[0].id, win: true })),
+    },
+  });
+  const matches = { avant: match('avant', 4000), apres: match('apres', 6000) };
+  const riot = {
+    getMatchIds: async () => Object.keys(matches),
+    getMatch: async (_r, id) => matches[id],
+    getFlexEntry: async (_r, puuid) => (puuid === 'smurf'
+      ? { tier: 'IRON', rank: 'III', leaguePoints: 25, wins: 4, losses: 0 }
+      : { tier: 'GOLD', rank: 'IV', leaguePoints: 40, wins: 11, losses: 0 }),
+  };
+  await syncRun(run, riot, () => 10_000 + LP_TIMEOUT);
+  await syncRun(run, riot, () => 10_000 + 2 * LP_TIMEOUT);
+  assert.equal(run.history.length, 1);
+  assert.equal(run.history[0].matchId, 'apres');
+  assert.equal(run.history[0].players[0].riotId, 'Smurf#EUW');
+  assert.equal(run.players[0].alts[0].snapshot.games, 4);
+  // Dissocié : plus d'accès, mais le compte reste daté pour les parties déjà jouées.
+  setAlternates(run, 0, [], 20_000);
+  assert.equal(seatOf(run, { riots: [{ puuid: 'smurf' }] }), -1);
+  assert.equal(run.players[0].alts[0].until, 20_000);
 });

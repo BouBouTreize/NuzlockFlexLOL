@@ -15,6 +15,7 @@ export default function Home() {
         winsPerArena: Number(form.get('winsPerArena')),
         boxCost: Number(form.get('boxCost')),
         teammates: form.getAll('teammate'),
+        account: form.get('account'),
       });
       location.hash = `#/run/${id}`;
     });
@@ -27,7 +28,8 @@ export default function Home() {
         <form onSubmit={submit}>
           <label>Nom de la run<input name="name" maxLength={40} placeholder="Les Dresseurs" /></label>
           <fieldset className="roster"><legend>L’équipe</legend>
-            <label className="seat s0"><span>Toi</span><input value={user.riot.riotId} disabled /></label>
+            <label className="seat s0"><span>Toi</span>
+              <select name="account">{user.riots.map((r) => <option key={r.riotId}>{r.riotId}</option>)}</select></label>
             {[1, 2, 3, 4].map((n) => <label key={n} className={`seat s${n}`}><span>Équipier {n}</span><input name="teammate" required placeholder="Pseudo#TAG" /></label>)}
           </fieldset>
           <fieldset className="modes"><legend>Difficulté</legend>

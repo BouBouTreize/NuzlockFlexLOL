@@ -100,7 +100,7 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 .roster legend { font-size: 1.2rem; margin-bottom: .5rem; }
 .seat { flex-direction: row; align-items: center; background: var(--seat); color: #fff; border: 2px solid var(--ink); border-radius: 4px; padding: .3rem .3rem .3rem .8rem; }
 .seat span { flex: 0 0 6.5rem; font: 500 1rem var(--pixel); }
-.seat input { border: 0; }
+.seat input, .seat select { border: 0; }
 .rules { background: var(--ink); color: #fff; padding: 1.5rem; border-radius: 10px; box-shadow: 0 5px 0 #0004; }
 .rules dl { margin: 0; }
 .rules dt { color: var(--gold); font-size: 1.1rem; margin-top: .9rem; }
@@ -116,6 +116,8 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 .modes input { width: auto; margin-top: .3rem; }
 .modes b { display: block; font: 700 1.1rem var(--pixel); }
 .role { margin: .5rem 0 0; font: 700 1.4rem var(--pixel); }
+.riots { list-style: none; padding: 0; margin: 0 0 1.2rem; display: grid; gap: .6rem; }
+.riots li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; }
 .role-choice div { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 .8rem; }
 .role-choice p { margin: .5rem 0 0; }
 .role-choice button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }

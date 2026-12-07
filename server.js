@@ -9,10 +9,10 @@ import { AuthError, closeSession, findSession, limiter, login, openSession, regi
 import { loadChampions } from './src/champions.js';
 import { DemoRiot } from './src/demo.js';
 import { FailoverRiot } from './src/failover.js';
-import { abandonRun, buyChampion, buyRegionBox, championPool, chooseRole, createRun, isRoleLocked, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, spinRoulette, ROLES, STARTERS } from './src/game.js';
+import { abandonRun, accountsOf, buyChampion, buyRegionBox, championPool, chooseRole, createRun, isRoleLocked, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, spinRoulette, ROLES, setAlternates, STARTERS } from './src/game.js';
 import { toSnapshot } from './src/lp.js';
 import { REGIONS, RiotClient, RiotError } from './src/riot.js';
-import { ConflictError, Db } from './src/store.js';
+import { ConflictError, Db, MAX_RIOT_ACCOUNTS } from './src/store.js';
 import { syncRun } from './src/sync.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -52,7 +52,7 @@ const registerLimit = limiter(db, 'register', 20, 3_600_000);
 const riotLimit = limiter(db, 'riot', 10, 60_000);
 
 async function view({ run, version, sync: state }, user) {
-  const registered = await db.registeredPuuids(run.players.map((p) => p.puuid));
+  const registered = await db.registeredPuuids(run.players.flatMap(accountsOf).map((a) => a.puuid));
   return { ...viewFor(run, user, (puuid) => registered.has(puuid), state), version };
 }
 
@@ -107,12 +107,52 @@ function parseRiotId(raw) {
   return match.slice(1);
 }
 
+/** Relevé de classement d'un compte ; null si Riot ne répond pas (le premier gain sera alors estimé). */
+async function snapshotOf(region, puuid) {
+  try {
+    return toSnapshot(await riot.getFlexEntry(region, puuid));
+  } catch (e) {
+    console.error('Relevé des LP :', e.message);
+    return null;
+  }
+}
+
+/** Donne à une place les autres comptes de son joueur, sur la région de la run. */
+async function attachAccounts(run, seat, user, now) {
+  const added = setAlternates(run, seat, user.riots.filter((r) => r.region === run.region), now);
+  for (const account of added) account.snapshot = await snapshotOf(run.region, account.puuid);
+}
+
+/** Après l'ajout ou le retrait d'un compte Riot : met à jour les runs du joueur. */
+async function refreshRuns(userId, removed = []) {
+  const user = await db.findUserById(userId);
+  const puuids = [...(user?.riots ?? []).map((r) => r.puuid), ...removed];
+  for (const { id } of await db.listRuns(puuids)) {
+    await db.updateRun(id, async (run) => {
+      // La place retrouvée avec les comptes d'avant le changement.
+      const seat = seatOf(run, { riots: puuids.map((puuid) => ({ puuid })) });
+      if (seat === -1) return;
+      await attachAccounts(run, seat, { riots: (user?.riots ?? []).filter((r) => !removed.includes(r.puuid)) });
+    });
+    await db.indexAccounts(id);
+  }
+}
+
+/** Dissocie des comptes Riot, après avoir pris en compte les parties déjà terminées. */
+async function unlinkAccounts(user, accounts) {
+  const puuids = accounts.map((a) => a.puuid);
+  for (const run of await db.listRuns(puuids)) if (run.status === 'active') await sync(run.id, 0);
+  for (const puuid of puuids) await db.removeRiot(user.id, puuid);
+  await refreshRuns(user.id, puuids);
+}
+
 async function newRun(input, user) {
-  const { region } = user.riot;
+  const main = user.riots.find((r) => r.riotId === input.account) ?? user.riots[0];
+  const { region } = main;
   if (!Array.isArray(input.teammates) || input.teammates.length !== 4) throw new GameError('Il faut exactement 4 équipiers.');
   const ids = input.teammates.map(parseRiotId);
-  const snapshot0 = toSnapshot(await riot.getFlexEntry(region, user.riot.puuid));
-  const players = [{ puuid: user.riot.puuid, riotId: user.riot.riotId, snapshot: snapshot0 }];
+  const snapshot0 = toSnapshot(await riot.getFlexEntry(region, main.puuid));
+  const players = [{ puuid: main.puuid, riotId: main.riotId, snapshot: snapshot0 }];
   for (const [gameName, tagLine] of ids) {
     const account = await riot.getAccount(region, gameName, tagLine);
     const snapshot = toSnapshot(await riot.getFlexEntry(region, account.puuid));
@@ -127,6 +167,15 @@ async function newRun(input, user) {
     mode: ['role', 'hard'].includes(input.mode) ? input.mode : 'easy',
   });
   run.ownerId = user.id;
+
+  const owners = [user];
+  for (const p of run.players.slice(1)) {
+    const owner = await db.findUserByPuuid(p.puuid);
+    if (owner && owners.some((o) => o?.id === owner.id)) throw new GameError(`${p.riotId} appartient à un joueur déjà dans l’équipe.`);
+    owners.push(owner);
+  }
+  // Comptes connus dès la création : utilisables depuis le début de la run.
+  for (const [seat, owner] of owners.entries()) if (owner) await attachAccounts(run, seat, owner, 0);
   return run;
 }
 
@@ -142,7 +191,7 @@ function sessionCookie(req, token, maxAge) {
 const profile = (user) => user && {
   username: user.username,
   admin: user.admin === true,
-  riot: user.riot && { riotId: user.riot.riotId, region: user.riot.region },
+  riots: user.riots.map(({ riotId, region }) => ({ riotId, region })),
 };
 
 async function authApi(req, res, path) {
@@ -174,15 +223,21 @@ async function authApi(req, res, path) {
     await riotLimit(user.id);
     const { region } = input;
     if (!Object.hasOwn(REGIONS, region)) throw new GameError('Région inconnue.');
+    const full = `Tu as déjà ${MAX_RIOT_ACCOUNTS} comptes Riot : dissocies-en un d’abord.`;
+    if (user.riots.length >= MAX_RIOT_ACCOUNTS) throw new GameError(full);
     const account = await riot.getAccount(region, ...parseRiotId(input.riotId));
-    user.riot = { puuid: account.puuid, riotId: `${account.gameName}#${account.tagLine}`, region };
+    const added = await db.addRiot(user.id, { puuid: account.puuid, riotId: `${account.gameName}#${account.tagLine}`, region });
+    if (added === 'full') throw new GameError(full);
+    if (added === 'taken') throw new AuthError('Ce compte Riot est déjà associé.', 409);
+    await refreshRuns(user.id);
   } else if (path === '/api/riot/unlink') {
-    user.riot = null;
+    const account = user.riots.find((r) => r.riotId === input.riotId);
+    if (!account) throw new GameError('Ce compte Riot n’est pas associé au tien.');
+    await unlinkAccounts(user, [account]);
   } else {
     return send(res, 404, { error: 'Introuvable.' });
   }
-  if (!await db.setRiot(user.id, user.riot)) throw new AuthError('Ce compte Riot est déjà associé à un autre compte.', 409);
-  send(res, 200, { user: profile(user) });
+  send(res, 200, { user: profile(await db.findUserById(user.id)) });
 }
 
 async function adminApi(req, res, path, user) {
@@ -198,9 +253,10 @@ async function adminApi(req, res, path, user) {
   const target = await db.findUserById(id);
   if (!target) return send(res, 404, { error: 'Compte introuvable.' });
   if (action === 'unlink') {
-    await db.setRiot(id, null);
+    await unlinkAccounts(target, target.riots);
   } else {
     if (id === user.id) throw new GameError('Tu ne peux pas supprimer ton propre compte.');
+    await unlinkAccounts(target, target.riots);
     await db.deleteUser(id);
   }
   console.log(`Admin ${user.username} : ${action} ${target.username}`);
@@ -232,11 +288,11 @@ async function api(req, res, path) {
   if (path.startsWith('/api/admin/')) return adminApi(req, res, path, user);
 
   if (!user) return send(res, 401, { error: 'Connecte-toi.' });
-  if (!user.riot) return send(res, 403, { error: 'Associe d’abord ton compte Riot.' });
+  if (!user.riots.length) return send(res, 403, { error: 'Associe d’abord ton compte Riot.' });
 
   if (path === '/api/runs') {
     if (req.method === 'GET') {
-      const runs = await db.listRuns(user.riot.puuid);
+      const runs = (await db.listRuns(user.riots.map((r) => r.puuid))).filter((r) => seatOf(r, user) !== -1);
       return send(res, 200, runs.map((r) => ({
         id: r.id, name: r.name, status: r.status, wins: r.wins, losses: r.losses, createdAt: r.createdAt,
         stage: r.stages[currentStageIndex(r)]?.name ?? null,
@@ -330,9 +386,10 @@ const actions = {
 /** Point de départ des LP pris à la fin de la draft ; en cas d'échec on garde celui de la création. */
 async function snapshotAll(run) {
   try {
+    const accounts = run.players.flatMap(accountsOf);
     const snapshots = [];
-    for (const p of run.players) snapshots.push(toSnapshot(await riot.getFlexEntry(run.region, p.puuid)));
-    run.players.forEach((p, i) => { p.snapshot = snapshots[i]; });
+    for (const a of accounts) snapshots.push(toSnapshot(await riot.getFlexEntry(run.region, a.puuid)));
+    accounts.forEach((a, i) => { a.snapshot = snapshots[i]; });
   } catch (e) {
     console.error('Relevé des LP :', e.message);
   }

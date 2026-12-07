@@ -53,13 +53,13 @@ Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ou
 
 ## Comptes
 
-1. Chaque joueur crée un compte (identifiant et mot de passe) et associe son Riot ID. La propriété du compte Riot n’est pas vérifiée ; un même compte Riot ne peut être associé qu’une fois.
+1. Chaque joueur crée un compte (identifiant et mot de passe) et associe jusqu’à 3 Riot ID. La propriété d’un compte Riot n’est pas vérifiée ; un même compte Riot ne peut être associé qu’une fois. Dans une run, chacun joue avec n’importe lequel de ses comptes de la même région : champions et bourse sont communs, les LP sont ceux du compte joué. Un compte ajouté en cours de run ne compte que pour les parties suivantes.
 2. Un joueur lance une run en indiquant les Riot ID de ses 4 équipiers. Chacun retrouve la run sur la page « Mes runs » dès que son compte Riot est associé.
 3. Une run n’est visible que par ses 5 joueurs. Chacun fait seul sa roulette et ses achats ; sa bourse, sa roulette et sa lootbox en cours sont masquées aux autres. Les champions, les gains et l’historique sont visibles par l’équipe. Seul le créateur peut abandonner la run.
 
 ## Administration
 
-`npm run db:admin -- identifiant` donne les droits d’admin à un compte existant (`--retirer` pour les enlever). L’onglet *Admin* permet alors de voir les comptes, de dissocier un Riot ID et de supprimer un compte. Les runs d’un compte supprimé sont conservées.
+`npm run db:admin -- identifiant` donne les droits d’admin à un compte existant (`--retirer` pour les enlever). L’onglet *Admin* permet alors de voir les comptes, de dissocier les Riot ID et de supprimer un compte. Les runs d’un compte supprimé sont conservées.
 
 ## Règles
 

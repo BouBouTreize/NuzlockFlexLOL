@@ -3,14 +3,15 @@
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { accountsOf } from '../src/game.js';
 import { RiotClient } from '../src/riot.js';
 
 export async function migratePuuids(prisma, riot, apply) {
-  const users = await prisma.user.findMany({ where: { riotPuuid: { not: null } } });
+  const accounts = await prisma.riotAccount.findMany();
   const runs = await prisma.run.findMany();
   const players = [
-    ...users.map((u) => ({ puuid: u.riotPuuid, riotId: u.riotId, region: u.riotRegion })),
-    ...runs.flatMap((r) => r.data.players.map((p) => ({ puuid: p.puuid, riotId: p.riotId, region: r.data.region }))),
+    ...accounts,
+    ...runs.flatMap((r) => r.data.players.flatMap(accountsOf).map((a) => ({ puuid: a.puuid, riotId: a.riotId, region: r.data.region }))),
   ];
 
   // Tout est résolu avant d'écrire : un seul échec et rien n'est modifié.
@@ -36,13 +37,19 @@ export async function migratePuuids(prisma, riot, apply) {
 
   const swap = (puuid) => next.get(puuid);
   await prisma.$transaction([
-    ...users.map((u) => prisma.user.update({ where: { id: u.id }, data: { riotPuuid: swap(u.riotPuuid) } })),
+    ...accounts.map((a) => prisma.riotAccount.update({ where: { puuid: a.puuid }, data: { puuid: swap(a.puuid) } })),
     ...runs.flatMap((r) => [
       prisma.run.update({
         where: { id: r.id, version: r.version },
-        data: { version: r.version + 1, data: { ...r.data, players: r.data.players.map((p) => ({ ...p, puuid: swap(p.puuid) })) } },
+        data: {
+          version: r.version + 1,
+          data: {
+            ...r.data,
+            players: r.data.players.map((p) => ({ ...p, puuid: swap(p.puuid), ...(p.alts && { alts: p.alts.map((a) => ({ ...a, puuid: swap(a.puuid) })) }) })),
+          },
+        },
       }),
-      ...r.data.players.map((p, seat) => prisma.runPlayer.update({ where: { runId_seat: { runId: r.id, seat } }, data: { puuid: swap(p.puuid) } })),
+      ...r.data.players.map((p, seat) => prisma.runPlayer.update({ where: { runId_seat: { runId: r.id, seat } }, data: { puuid: swap(p.puuid), altPuuids: (p.alts ?? []).map((a) => swap(a.puuid)) } })),
     ]),
   ]);
   return { total: next.size, changed, failed, applied: true };

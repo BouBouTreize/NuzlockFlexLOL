@@ -1,4 +1,4 @@
-// Comptes du site : mots de passe, sessions et compte Riot associé.
+// Comptes du site : mots de passe, sessions et comptes Riot associés.
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
@@ -25,7 +25,7 @@ export async function register(db, username, password) {
   }
   const salt = randomBytes(16).toString('hex');
   const hash = await hashPassword(password, salt);
-  const user = { id: randomUUID(), username, salt, hash, riot: null };
+  const user = { id: randomUUID(), username, salt, hash, riots: [] };
   // La base garantit que deux inscriptions simultanées ne prennent pas le même nom.
   if (!await db.createUser(user)) throw new AuthError('Cet identifiant est déjà pris.', 409);
   return user;

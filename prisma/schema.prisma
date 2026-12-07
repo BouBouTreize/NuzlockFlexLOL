@@ -16,12 +16,26 @@ model User {
   usernameKey  String    @unique
   salt         String
   hash         String
+  /// Anciennes colonnes, remplacées par RiotAccount : plus lues, gardées pour pouvoir revenir en arrière.
   riotPuuid    String?   @unique
   riotId       String?
   riotRegion   String?
+  accounts     RiotAccount[]
   /// Accordé uniquement avec npm run db:admin.
   isAdmin      Boolean   @default(false)
   sessions     Session[]
+}
+
+/// Les comptes Riot d'un utilisateur (3 au plus).
+model RiotAccount {
+  puuid     String   @id
+  userId    String
+  riotId    String
+  region    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Session {
@@ -57,6 +71,8 @@ model RunPlayer {
   seat   Int
   puuid  String
   riotId String
+  /// Les autres comptes Riot avec lesquels cette place a pu jouer.
+  altPuuids String[] @default([])
   run    Run    @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@id([runId, seat])

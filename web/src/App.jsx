@@ -40,7 +40,7 @@ function ThemeButton() {
   return <button type="button" id="theme" onClick={toggle}>{theme === 'dark' ? '☀ Mode jour' : '☾ Mode nuit'}</button>;
 }
 
-function Header({ demo, user, hash, onLogout, onUnlink }) {
+function Header({ demo, user, hash, onLogout }) {
   const link = (href, label) => <a href={href} aria-current={(hash || '#/') === href ? 'page' : undefined}>{label}</a>;
   return (
     <header>
@@ -48,10 +48,9 @@ function Header({ demo, user, hash, onLogout, onUnlink }) {
       {demo && <span id="demo-tag">Mode démo</span>}
       {user && (
         <div id="account" className="actions">
-          {user.riot && <>{link('#/', 'Nouvelle run')}{link('#/runs', 'Mes runs')}</>}
+          {user.riots.length > 0 && <>{link('#/', 'Nouvelle run')}{link('#/runs', 'Mes runs')}{link('#/comptes', 'Mes comptes')}</>}
           {user.admin && link('#/admin', 'Admin')}
-          <span id="who"><b>{user.username}</b>{user.riot && <small>{user.riot.riotId}</small>}</span>
-          {user.riot && <button onClick={onUnlink}>Dissocier Riot</button>}
+          <span id="who"><b>{user.username}</b>{user.riots.length > 0 && <small>{user.riots[0].riotId}{user.riots.length > 1 && ` +${user.riots.length - 1}`}</small>}</span>
           <button onClick={onLogout}>Déconnexion</button>
         </div>
       )}
@@ -63,7 +62,7 @@ function Header({ demo, user, hash, onLogout, onUnlink }) {
 function Page({ user, hash }) {
   if (!user) return <Auth />;
   const admin = hash === '#/admin' && user.admin;
-  if (!user.riot && !admin) return <Link />;
+  if ((!user.riots.length && !admin) || hash === '#/comptes') return <Link />;
   if (admin) return <Admin />;
   if (hash === '#/runs') return <MyRuns />;
   const id = /^#\/run\/([\w-]+)$/.exec(hash)?.[1];
@@ -103,13 +102,9 @@ export default function App() {
       toast(err.message);
     }
   };
-  const unlink = () => {
-    if (confirm('Dissocier ton compte Riot ? Tu n’auras plus accès à tes runs tant que tu ne l’auras pas réassocié.')) leave('/riot/unlink');
-  };
-
   return (
     <AppContext.Provider value={{ config, user: config.user, setUser, toast, champ, icon }}>
-      <Header demo={config.demo} user={config.user} hash={hash} onLogout={() => leave('/logout')} onUnlink={unlink} />
+      <Header demo={config.demo} user={config.user} hash={hash} onLogout={() => leave('/logout')} />
       <main><Page user={config.user} hash={hash} /></main>
       {message && <div id="toast" role="alert">{message}</div>}
     </AppContext.Provider>

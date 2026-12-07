@@ -1,6 +1,7 @@
 // Accès à la base PostgreSQL. Rien n'est gardé en mémoire : chaque requête relit la base.
 import { migrateRun } from './game.js';
 
+export const MAX_RIOT_ACCOUNTS = 3;
 const ATTEMPTS = 5;
 const SYNC_LEASE_MS = 120_000;
 
@@ -17,7 +18,7 @@ const toUser = (row) => row && {
   salt: row.salt,
   hash: row.hash,
   admin: row.isAdmin,
-  riot: row.riotPuuid ? { puuid: row.riotPuuid, riotId: row.riotId, region: row.riotRegion } : null,
+  riots: (row.accounts ?? []).map(({ puuid, riotId, region }) => ({ puuid, riotId, region })),
 };
 
 const toEntry = (row) => row && {
@@ -26,11 +27,9 @@ const toEntry = (row) => row && {
   sync: row.checkedAt ? { checkedAt: row.checkedAt.getTime(), error: row.syncError, backup: row.syncBackup } : null,
 };
 
-export const riotColumns = (riot) => ({
-  riotPuuid: riot?.puuid ?? null,
-  riotId: riot?.riotId ?? null,
-  riotRegion: riot?.region ?? null,
-});
+const WITH_ACCOUNTS = { accounts: { orderBy: [{ createdAt: 'asc' }, { puuid: 'asc' }] } };
+const altPuuids = (player) => (player.alts ?? []).map((a) => a.puuid);
+const seatsWith = (puuids) => ({ OR: [{ puuid: { in: puuids } }, { altPuuids: { hasSome: puuids } }] });
 
 /** Violation d'une contrainte d'unicité. */
 const isDuplicate = (e) => e.code === 'P2002';
@@ -43,7 +42,7 @@ export class Db {
   // ---------- Comptes ----------
 
   async findUserByName(name) {
-    return toUser(await this.prisma.user.findUnique({ where: { usernameKey: name.toLowerCase() } }));
+    return toUser(await this.prisma.user.findUnique({ where: { usernameKey: name.toLowerCase() }, include: WITH_ACCOUNTS }));
   }
 
   /** Renvoie false si l'identifiant est déjà pris. */
@@ -57,18 +56,27 @@ export class Db {
     }
   }
 
-  /** Renvoie false si le compte Riot est déjà associé à quelqu'un d'autre. */
-  async setRiot(userId, riot) {
+  /** Ajoute un compte Riot. Renvoie 'ok', 'taken' (déjà associé) ou 'full' (maximum atteint). */
+  async addRiot(userId, { puuid, riotId, region }) {
     try {
-      await this.prisma.user.update({ where: { id: userId }, data: riotColumns(riot) });
-      return true;
+      // Isolation stricte : deux ajouts simultanés ne peuvent pas dépasser le maximum.
+      return await this.prisma.$transaction(async (tx) => {
+        if (await tx.riotAccount.count({ where: { userId } }) >= MAX_RIOT_ACCOUNTS) return 'full';
+        await tx.riotAccount.create({ data: { puuid, userId, riotId, region } });
+        return 'ok';
+      }, { isolationLevel: 'Serializable' });
     } catch (e) {
-      if (isDuplicate(e)) return false;
+      if (isDuplicate(e)) return 'taken';
+      if (e.code === 'P2034') throw new ConflictError('Ton compte vient d’être modifié, réessaie.');
       throw e;
     }
   }
 
-  async addSession(userId, hash, expires, keep) {
+  async removeRiot(userId, puuid) {
+    await this.prisma.riotAccount.deleteMany({ where: { userId, puuid } });
+  }
+
+    async addSession(userId, hash, expires, keep) {
     await this.prisma.session.create({ data: { hash, userId, expires: new Date(expires) } });
     const old = await this.prisma.session.findMany({ where: { userId }, orderBy: { expires: 'desc' }, skip: keep });
     await this.prisma.session.deleteMany({
@@ -77,7 +85,7 @@ export class Db {
   }
 
   async findUserBySession(hash, now) {
-    const session = await this.prisma.session.findUnique({ where: { hash }, include: { user: true } });
+    const session = await this.prisma.session.findUnique({ where: { hash }, include: { user: { include: WITH_ACCOUNTS } } });
     return session && session.expires.getTime() > now ? toUser(session.user) : null;
   }
 
@@ -86,19 +94,28 @@ export class Db {
   }
 
   async registeredPuuids(puuids) {
-    const rows = await this.prisma.user.findMany({ where: { riotPuuid: { in: puuids } }, select: { riotPuuid: true } });
-    return new Set(rows.map((r) => r.riotPuuid));
+    const rows = await this.prisma.riotAccount.findMany({ where: { puuid: { in: puuids } }, select: { puuid: true } });
+    return new Set(rows.map((r) => r.puuid));
+  }
+
+  /** Le propriétaire d'un compte Riot, avec tous ses comptes. */
+  async findUserByPuuid(puuid) {
+    const account = await this.prisma.riotAccount.findUnique({ where: { puuid }, include: { user: { include: WITH_ACCOUNTS } } });
+    return account ? toUser(account.user) : null;
   }
 
   async riotIdOf(puuid) {
-    const user = await this.prisma.user.findUnique({ where: { riotPuuid: puuid } });
-    return user?.riotId ?? (await this.prisma.runPlayer.findFirst({ where: { puuid } }))?.riotId;
+    const account = await this.prisma.riotAccount.findUnique({ where: { puuid } });
+    if (account) return account.riotId;
+    const seat = await this.prisma.runPlayer.findFirst({ where: seatsWith([puuid]), include: { run: true } });
+    if (!seat || seat.puuid === puuid) return seat?.riotId;
+    return seat.run.data.players[seat.seat].alts?.find((a) => a.puuid === puuid)?.riotId;
   }
 
   async puuidOf(riotId) {
     const same = { equals: riotId, mode: 'insensitive' };
-    const user = await this.prisma.user.findFirst({ where: { riotId: same } });
-    return user?.riotPuuid ?? (await this.prisma.runPlayer.findFirst({ where: { riotId: same } }))?.puuid;
+    const account = await this.prisma.riotAccount.findFirst({ where: { riotId: same } });
+    return account?.puuid ?? (await this.prisma.runPlayer.findFirst({ where: { riotId: same } }))?.puuid;
   }
 
   /** Compteur atomique, partagé entre toutes les instances. Renvoie le nombre d'essais dans la fenêtre. */
@@ -118,13 +135,17 @@ export class Db {
   // ---------- Administration ----------
 
   async listUsers() {
-    const rows = await this.prisma.user.findMany({ orderBy: { usernameKey: 'asc' } });
-    const players = await this.prisma.runPlayer.findMany({ where: { puuid: { in: rows.flatMap((r) => r.riotPuuid ?? []) } } });
-    return rows.map((r) => ({ ...toUser(r), runs: players.filter((p) => p.puuid === r.riotPuuid).length }));
+    const rows = await this.prisma.user.findMany({ orderBy: { usernameKey: 'asc' }, include: WITH_ACCOUNTS });
+    const seats = await this.prisma.runPlayer.findMany({ where: seatsWith(rows.flatMap((r) => r.accounts.map((a) => a.puuid))) });
+    return rows.map((r) => {
+      const mine = new Set(r.accounts.map((a) => a.puuid));
+      const runs = new Set(seats.filter((s) => [s.puuid, ...(s.altPuuids ?? [])].some((id) => mine.has(id))).map((s) => s.runId));
+      return { ...toUser(r), runs: runs.size };
+    });
   }
 
   async findUserById(id) {
-    return toUser(await this.prisma.user.findUnique({ where: { id } }));
+    return toUser(await this.prisma.user.findUnique({ where: { id }, include: WITH_ACCOUNTS }));
   }
 
   /** Les runs restent ; celles que ce compte avait créées deviennent gérables par tous leurs joueurs. */
@@ -143,7 +164,7 @@ export class Db {
         status: run.status,
         createdAt: new Date(run.createdAt),
         data: run,
-        players: { create: run.players.map((p, seat) => ({ seat, puuid: p.puuid, riotId: p.riotId })) },
+        players: { create: run.players.map((p, seat) => ({ seat, puuid: p.puuid, riotId: p.riotId, altPuuids: altPuuids(p) })) },
       },
     });
   }
@@ -152,9 +173,18 @@ export class Db {
     return toEntry(await this.prisma.run.findUnique({ where: { id } }));
   }
 
-  async listRuns(puuid) {
-    const rows = await this.prisma.run.findMany({ where: { players: { some: { puuid } } }, orderBy: { createdAt: 'desc' } });
+  /** Les runs où l'un de ces comptes Riot a une place. */
+  async listRuns(puuids) {
+    const rows = await this.prisma.run.findMany({ where: { players: { some: seatsWith(puuids) } }, orderBy: { createdAt: 'desc' } });
     return rows.map((r) => toEntry(r).run);
+  }
+
+  /** Recopie les comptes des places dans RunPlayer, pour retrouver les runs. */
+  async indexAccounts(id) {
+    const { run } = await this.getRun(id);
+    await this.prisma.$transaction(run.players.map((p, seat) => this.prisma.runPlayer.update({
+      where: { runId_seat: { runId: id, seat } }, data: { altPuuids: altPuuids(p) },
+    })));
   }
 
   /** Écrit la run si personne ne l'a modifiée depuis sa lecture. */

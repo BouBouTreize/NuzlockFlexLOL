@@ -106,7 +106,9 @@ export function PlayerCard({ run, p, i, busy, act, setModal }) {
   return (
     <article className={`player s${i} ${mine ? 'mine' : ''}`}>
       <TrainerHead p={p} mine={mine} />
-      <p className="rank">{p.snapshot ? p.snapshot.label : 'Non classé en Flex'}</p>
+      {p.accounts.map((a) => (
+        <p key={a.riotId} className="rank">{p.accounts.length > 1 && <><b>{a.riotId.split('#')[0]}</b> : </>}{a.snapshot ? a.snapshot.label : 'Non classé en Flex'}</p>
+      ))}
       {run.status === 'active' && run.roles && <p className="role"><small>{run.nextRoles ? 'Rôle suivant' : 'Rôle imposé'}</small> {ROLE_NAMES[(run.nextRoles ?? run.roles).list[i]]}</p>}
       {run.settings.mode === 'role' && <ChosenRole role={p.role} />}
       {mine ? <p className="wallet">{p.wallet} <small>LP</small></p> : <p className="muted private">Bourse privée</p>}
