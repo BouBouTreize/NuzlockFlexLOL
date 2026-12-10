@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManage, seatOf, viewFor } from '../src/access.js';
 import { findSession, login, openSession, register } from '../src/auth.js';
-import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, championPool, chooseRole, setAlternates, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
-import { settle, toSnapshot } from '../src/lp.js';
-import { LP_TIMEOUT, syncRun } from '../src/sync.js';
+import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, championPool, chooseRole, drawFromWishlist, replacePlayer, setAlternates, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
+import { scorePlayers } from '../src/performance.js';
+import { readMatch, syncRun } from '../src/sync.js';
 
 const ids = Array.from({ length: 60 }, (_, i) => i + 1);
 
@@ -12,7 +12,7 @@ function newRun() {
   return createRun({
     name: 't',
     region: 'euw1',
-    players: [0, 1, 2, 3, 4].map((i) => ({ puuid: `p${i}`, riotId: `J${i}#EUW`, snapshot: { total: 1000, games: 10 } })),
+    players: [0, 1, 2, 3, 4].map((i) => ({ puuid: `p${i}`, riotId: `J${i}#EUW` })),
   }, 0);
 }
 
@@ -24,7 +24,6 @@ function draftedRun() {
   return run;
 }
 
-const gains = Array(5).fill({ lp: 25, estimated: false });
 const match = (run, win, n = 0) => ({
   id: `m${win}${n}`, start: 2000 + n, end: 3000 + n, win,
   picks: run.players.map((p) => aliveChampions(p)[0]?.id ?? 999),
@@ -47,24 +46,24 @@ test('la run démarre après 15 starters uniques', () => {
 
 test('victoire : progression et monnaie, puis lootbox', () => {
   const run = draftedRun();
-  applyMatch(run, match(run, true, 1), gains);
-  applyMatch(run, match(run, true, 2), gains);
-  assert.equal(run.wins, 2);
-  assert.equal(run.players[0].wallet, 50);
+  for (let n = 1; n <= 3; n++) applyMatch(run, match(run, true, n));
+  assert.equal(run.wins, 3);
+  assert.equal(run.players[0].wallet, 60);
   run.players[0].freeBoxes = []; // on teste ici la lootbox payante
   const offer = openBox(run, 0, ids);
   assert.equal(offer.length, 3);
   assert.deepEqual(openBox(run, 0, ids), offer); // ni relance ni double paiement
-  assert.equal(run.players[0].wallet, 0);
+  assert.equal(run.players[0].wallet, 40);
   assert.throws(() => pickFromBox(run, 0, 999));
   pickFromBox(run, 0, offer[1]);
   assert.equal(run.players[0].champions.length, 4);
-  assert.throws(() => openBox(run, 0, ids));
+  run.players[0].wallet = 19; // une lootbox coûte 20 LP
+  assert.throws(() => openBox(run, 0, ids), /20 LP/);
 });
 
 test('trois défaites sans monnaie terminent la run', () => {
   const run = draftedRun();
-  for (let n = 0; n < 3; n++) applyMatch(run, match(run, false, n), gains);
+  for (let n = 0; n < 3; n++) applyMatch(run, match(run, false, n));
   assert.equal(run.status, 'lost');
   assert.equal(aliveChampions(run.players[0]).length, 0);
 });
@@ -73,7 +72,7 @@ test('une victoire avec un champion non autorisé ne compte pas', () => {
   const run = draftedRun();
   const m = match(run, true);
   m.picks[2] = 999;
-  assert.equal(applyMatch(run, m, gains).result, 'invalid');
+  assert.equal(applyMatch(run, m).result, 'invalid');
   assert.equal(run.wins, 0);
   assert.equal(run.players[0].wallet, 0);
 });
@@ -82,7 +81,7 @@ test('défaite : seuls les champions joués meurent, même non autorisés', () =
   const run = draftedRun();
   const m = match(run, false);
   m.picks[2] = 999;
-  applyMatch(run, m, gains);
+  applyMatch(run, m);
   assert.equal(aliveChampions(run.players[2]).length, 3);
   assert.ok(run.players[2].champions.find((c) => c.id === 999).diedAt);
   assert.equal(aliveChampions(run.players[0]).length, 2);
@@ -91,19 +90,12 @@ test('défaite : seuls les champions joués meurent, même non autorisés', () =
 
 test('13 victoires remportent la Ligue', () => {
   const run = draftedRun();
-  for (let n = 0; n < 13; n++) applyMatch(run, match(run, true, n), gains);
+  for (let n = 0; n < 13; n++) applyMatch(run, match(run, true, n));
   assert.equal(run.status, 'won');
 });
 
-test('les LP restent justes à travers une promotion', () => {
-  const entry = (tier, rank, leaguePoints, wins) => toSnapshot({ tier, rank, leaguePoints, wins, losses: 0 });
-  assert.deepEqual(settle(entry('GOLD', 'I', 90, 1), entry('PLATINUM', 'IV', 15, 2), true).lp, 25);
-  assert.equal(settle(null, entry('GOLD', 'I', 10, 5), true).estimated, true);
-});
-
-test('synchro : attend les LP, applique une seule fois, ignore les parties incomplètes', async () => {
+test('synchro : applique une seule fois, ignore les parties incomplètes', async () => {
   const run = draftedRun();
-  let games = 10;
   const dto = (id, count) => ({
     metadata: { matchId: id },
     info: {
@@ -112,28 +104,58 @@ test('synchro : attend les LP, applique une seule fois, ignore les parties incom
     },
   });
   let matches = { full: dto('full', 5) };
-  const riot = {
-    getMatchIds: async () => Object.keys(matches),
-    getMatch: async (_r, id) => matches[id],
-    getFlexEntry: async () => ({ tier: 'GOLD', rank: 'II', leaguePoints: games > 10 ? 22 : 0, wins: games, losses: 0 }),
-  };
-  run.players.forEach((p) => { p.snapshot = toSnapshot({ tier: 'GOLD', rank: 'II', leaguePoints: 0, wins: 10, losses: 0 }); });
-
+  const riot = { getMatchIds: async () => Object.keys(matches), getMatch: async (_r, id) => matches[id] };
   await syncRun(run, riot, () => 10_000);
-  assert.equal(run.wins, 0);
-  assert.equal(run.pending.win, true);
-
-  games = 11;
   await syncRun(run, riot, () => 20_000);
-  await syncRun(run, riot, () => 30_000);
   assert.equal(run.wins, 1);
-  assert.equal(run.players[0].wallet, 22);
+  assert.equal(run.players[0].wallet, 20);
 
   matches = { duo: dto('duo', 2) };
   await syncRun(run, riot, () => 40_000);
-  await syncRun(run, riot, () => 40_000 + LP_TIMEOUT);
   assert.equal(run.wins, 1);
   assert.ok(run.processed.includes('duo'));
+});
+
+test('bonus de performance : meilleur x1,5, moins bon x0,75, compensation en défaite', () => {
+  const run = draftedRun();
+  run.settings.bonus = true;
+  const scores = [40, 80, 10, 50, 30];
+  const won = applyMatch(run, { ...match(run, true, 1), scores });
+  assert.deepEqual(won.players.map((p) => p.points), [20, 30, 15, 20, 20]);
+  assert.deepEqual(won.players.map((p) => p.rank), [null, 'best', 'worst', null, null]);
+  const lost = applyMatch(run, { ...match(run, false, 2), scores });
+  assert.deepEqual(lost.players.map((p) => p.points), [0, 10, 0, 0, 0]);
+  assert.equal(run.players[1].wallet, 40);
+  run.settings.bonus = false;
+  assert.deepEqual(applyMatch(run, { ...match(run, true, 3), scores }).players.map((p) => p.points), [20, 20, 20, 20, 20]);
+});
+
+/** Partie de 10 minutes : le premier joueur domine sa lane, tue et inflige les dégâts ; le dernier meurt. */
+function ratedGame() {
+  const positions = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+  const participants = Array.from({ length: 10 }, (_, i) => ({ participantId: i + 1, puuid: `p${i}`, teamId: i < 5 ? 100 : 200, teamPosition: positions[i % 5] }));
+  const frame = (minute) => ({
+    timestamp: minute * 60_000,
+    participantFrames: Object.fromEntries(participants.map((p) => [p.participantId, {
+      totalGold: minute * (p.participantId === 1 ? 500 : 300),
+      xp: minute * 300,
+      damageStats: { totalDamageDoneToChampions: minute * (p.participantId === 1 ? 900 : 300) },
+    }])),
+    events: [3, 8].includes(minute) ? [{ type: 'CHAMPION_KILL', timestamp: minute * 60_000, killerId: 1, victimId: 10, assistingParticipantIds: [2] }] : [],
+  });
+  return { match: { info: { participants } }, timeline: { info: { frames: Array.from({ length: 11 }, (_, m) => frame(m)) } } };
+}
+
+test('note : moyenne par tranches de 5 minutes, ou statistiques de fin de partie', () => {
+  const { match: game, timeline } = ratedGame();
+  const team = ['p0', 'p1', 'p2', 'p3', 'p4'];
+  const scores = scorePlayers(game, timeline, team);
+  assert.equal(Math.max(...scores), scores[0]);
+  assert.ok(scores[1] > scores[2]); // les assists comptent
+  assert.ok(scores.every((s) => s >= -10 && s <= 100));
+  game.info.participants.forEach((p, i) => Object.assign(p, { kills: i === 3 ? 10 : 0, assists: 0, deaths: 1, totalDamageDealtToChampions: i === 3 ? 9000 : 1000 }));
+  const summary = scorePlayers(game, null, team);
+  assert.equal(Math.max(...summary), summary[3]);
 });
 
 /** Base en mémoire, limitée à ce qu'utilisent les comptes. */
@@ -188,9 +210,9 @@ test('accès : bourse et roulette privées, abandon réservé au créateur', () 
 test('champion au choix : 2,5 fois le prix, jamais un champion déjà pris', () => {
   const run = draftedRun();
   const free = availableChampions(run, ids)[0]; // les starters sont tirés au hasard
-  run.players[0].wallet = 124;
+  run.players[0].wallet = 49;
   assert.throws(() => buyChampion(run, 0, free, ids));
-  run.players[0].wallet = 125;
+  run.players[0].wallet = 50;
   assert.throws(() => buyChampion(run, 0, run.players[1].champions[0].id, ids));
   buyChampion(run, 0, free, ids);
   assert.equal(run.players[0].wallet, 0);
@@ -203,7 +225,7 @@ test('la run n’est pas perdue tant qu’une lootbox payée attend', () => {
   openBox(run, 0, ids);
   for (let n = 0; n < 3; n++) {
     run.players.slice(1).forEach((p) => { p.wallet = 500; });
-    applyMatch(run, match(run, false, n), gains);
+    applyMatch(run, match(run, false, n));
   }
   assert.equal(run.status, 'active');
 });
@@ -211,18 +233,18 @@ test('la run n’est pas perdue tant qu’une lootbox payée attend', () => {
 test('fin d’arène : une lootbox gratuite par joueur, utilisée avant les LP', () => {
   const drafted = draftedRun();
   drafted.stages = buildStages(2);
-  applyMatch(drafted, match(drafted, true, 1), gains);
+  applyMatch(drafted, match(drafted, true, 1));
   assert.equal(drafted.players[0].freeBoxes.length, 0);
-  applyMatch(drafted, match(drafted, true, 2), gains);
+  applyMatch(drafted, match(drafted, true, 2));
   assert.ok(drafted.players.every((p) => p.freeBoxes[0] === drafted.stages[0].region));
   openBox(drafted, 0, ids);
   assert.equal(drafted.players[0].freeBoxes.length, 0);
-  assert.equal(drafted.players[0].wallet, 50);
+  assert.equal(drafted.players[0].wallet, 40);
 });
 
 test('pas de lootbox gratuite pendant la Ligue', () => {
   const run = draftedRun();
-  for (let n = 0; n < 13; n++) applyMatch(run, match(run, true, n), gains);
+  for (let n = 0; n < 13; n++) applyMatch(run, match(run, true, n));
   assert.deepEqual(run.players[0].freeBoxes, run.stages.slice(0, 8).map((s) => s.region));
 });
 
@@ -272,20 +294,19 @@ test('mode difficile : rôles tirés, vérifiés puis retirés', () => {
   const all = Array.from({ length: 100 }, (_, i) => i + 1);
   for (let s = 0; s < 3; s++) for (let p = 0; p < 5; p++) pickStarter(run, p, spinRoulette(run, p, all)[0], 1000);
   assert.equal(new Set(run.roles.list).size, 5);
-  const gains = Array(5).fill({ lp: 20, estimated: false });
   const game = (id, start, positions) => ({ id, start, end: start + 100, win: true, positions, picks: run.players.map((p) => p.champions[0].id) });
 
-  assert.equal(applyMatch(run, game('ok', 2000, [...run.roles.list]), gains, 3000).result, 'win');
+  assert.equal(applyMatch(run, game('ok', 2000, [...run.roles.list]), 3000).result, 'win');
   assert.equal(run.roles.at, 3000);
   const swapped = [...run.roles.list];
   [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
-  const bad = applyMatch(run, game('inverse', 4000, swapped), gains, 5000);
+  const bad = applyMatch(run, game('inverse', 4000, swapped), 5000);
   assert.equal(bad.result, 'invalid');
   assert.deepEqual(bad.players.map((p) => p.wrongRole), [true, true, false, false, false]);
-  const early = applyMatch(run, game('hative', 4500, [...run.roles.list]), gains, 6000);
+  const early = applyMatch(run, game('hative', 4500, [...run.roles.list]), 6000);
   assert.equal(early.result, 'invalid');
   assert.equal(early.early, true);
-  assert.equal(applyMatch(run, game('sans-poste', 7000, ['', '', '', '', '']), gains, 8000).result, 'win');
+  assert.equal(applyMatch(run, game('sans-poste', 7000, ['', '', '', '', '']), 8000).result, 'win');
 });
 
 test('mode facile : aucun rôle imposé', () => {
@@ -298,13 +319,13 @@ test('lootbox d’une région : 1,5 fois le prix, uniquement cette région', () 
   const all = Array.from({ length: 100 }, (_, i) => i + 1);
   const regions = Object.fromEntries(all.map((id) => [id, id > 98 ? 'void' : 'ionia']));
   const player = run.players[0];
-  player.wallet = 74;
-  assert.throws(() => buyRegionBox(run, 0, 'void', all, regions), /75 LP/);
+  player.wallet = 29;
+  assert.throws(() => buyRegionBox(run, 0, 'void', all, regions), /30 LP/);
   player.wallet = 200;
   assert.throws(() => buyRegionBox(run, 0, 'nulle-part', all, regions), /Plus aucun/);
   assert.equal(player.wallet, 200);
   assert.deepEqual([...buyRegionBox(run, 0, 'void', all, regions)].sort((a, b) => a - b), [99, 100]);
-  assert.equal(player.wallet, 125);
+  assert.equal(player.wallet, 170);
   assert.equal(player.boxRegion, 'void');
   assert.throws(() => buyRegionBox(run, 0, 'ionia', all, regions), /ouverte/);
   pickFromBox(run, 0, 99);
@@ -327,8 +348,7 @@ test('mode facile : chacun un rôle différent, et seulement ses champions', () 
 
 test('comptes multiples : la partie compte avec un compte secondaire, mais pas avant son ajout', async () => {
   const run = draftedRun();
-  const [added] = setAlternates(run, 0, [{ puuid: 'smurf', riotId: 'Smurf#EUW' }], 5000);
-  added.snapshot = { total: 500, games: 3 };
+  setAlternates(run, 0, [{ puuid: 'smurf', riotId: 'Smurf#EUW' }], 5000);
   assert.equal(seatOf(run, { riots: [{ puuid: 'smurf' }] }), 0);
   const puuids = ['smurf', 'p1', 'p2', 'p3', 'p4'];
   const match = (id, start) => ({
@@ -339,21 +359,61 @@ test('comptes multiples : la partie compte avec un compte secondaire, mais pas a
     },
   });
   const matches = { avant: match('avant', 4000), apres: match('apres', 6000) };
-  const riot = {
-    getMatchIds: async () => Object.keys(matches),
-    getMatch: async (_r, id) => matches[id],
-    getFlexEntry: async (_r, puuid) => (puuid === 'smurf'
-      ? { tier: 'IRON', rank: 'III', leaguePoints: 25, wins: 4, losses: 0 }
-      : { tier: 'GOLD', rank: 'IV', leaguePoints: 40, wins: 11, losses: 0 }),
-  };
-  await syncRun(run, riot, () => 10_000 + LP_TIMEOUT);
-  await syncRun(run, riot, () => 10_000 + 2 * LP_TIMEOUT);
+  const riot = { getMatchIds: async () => Object.keys(matches), getMatch: async (_r, id) => matches[id] };
+  await syncRun(run, riot, () => 10_000);
   assert.equal(run.history.length, 1);
   assert.equal(run.history[0].matchId, 'apres');
   assert.equal(run.history[0].players[0].riotId, 'Smurf#EUW');
-  assert.equal(run.players[0].alts[0].snapshot.games, 4);
   // Dissocié : plus d'accès, mais le compte reste daté pour les parties déjà jouées.
   setAlternates(run, 0, [], 20_000);
   assert.equal(seatOf(run, { riots: [{ puuid: 'smurf' }] }), -1);
   assert.equal(run.players[0].alts[0].until, 20_000);
+});
+
+test('remplacement : le nouveau joueur hérite de la place, l’ancien perd l’accès', () => {
+  const run = draftedRun();
+  const champions = [...run.players[1].champions];
+  run.players[1].wallet = 42;
+  assert.throws(() => replacePlayer(run, 1, { puuid: 'p2', riotId: 'J2#EUW' }), /déjà dans l’équipe/);
+  replacePlayer(run, 1, { puuid: 'neuf', riotId: 'Neuf#EUW' }, 5000);
+  const player = run.players[1];
+  assert.deepEqual(player.champions, champions);
+  assert.equal(player.wallet, 42);
+  assert.equal(seatOf(run, { riots: [{ puuid: 'neuf' }] }), 1);
+  assert.equal(seatOf(run, { riots: [{ puuid: 'p1' }] }), -1);
+  // Les parties lancées avant restent attribuées à l'ancien, les suivantes au nouveau.
+  const participants = (second) => ['p0', second, 'p2', 'p3', 'p4'].map((puuid) => ({ puuid, teamId: 100, championId: 1, win: true }));
+  const read = (second, start) => readMatch(run, { metadata: { matchId: 'm' }, info: { queueId: 440, gameStartTimestamp: start, gameDuration: 1800, participants: participants(second) } }).kind;
+  assert.equal(read('p1', 4000), 'team');
+  assert.equal(read('p1', 6000), 'partial');
+  assert.equal(read('neuf', 4000), 'partial');
+  assert.equal(read('neuf', 6000), 'team');
+});
+
+test('tirage sur liste : un des 3 choisis, et un starter en moins', () => {
+  const players = Array.from({ length: 5 }, (_, i) => ({ puuid: `p${i}`, riotId: `J${i}#EUW` }));
+  const run = createRun({ name: 'liste', region: 'euw1', players }, 0);
+  const all = Array.from({ length: 100 }, (_, i) => i + 1);
+  assert.throws(() => drawFromWishlist(run, 0, [1, 2], all), /3 champions/);
+  assert.throws(() => drawFromWishlist(run, 0, [1, 1, 2], all), /3 champions/);
+  assert.throws(() => drawFromWishlist(run, 0, [1, 2, 999], all), /pas disponible/);
+  assert.equal(drawFromWishlist(run, 0, [10, 20, 30], all, () => 1), 20);
+  assert.throws(() => drawFromWishlist(run, 0, [40, 50, 60], all), /déjà utilisé/);
+  pickStarter(run, 0, spinRoulette(run, 0, all)[0]);
+  assert.throws(() => spinRoulette(run, 0, all), /tous ses starters/);
+  // Encore possible après une roulette, mais ni pendant, ni après la deuxième.
+  const offer = spinRoulette(run, 1, all);
+  assert.throws(() => drawFromWishlist(run, 1, [40, 50, 60], all), /de ta roulette/);
+  pickStarter(run, 1, offer[0]);
+  const free = availableChampions(run, all).slice(0, 3);
+  drawFromWishlist(run, 1, free, all);
+  assert.throws(() => spinRoulette(run, 1, all), /tous ses starters/);
+  for (let n = 0; n < 2; n++) pickStarter(run, 2, spinRoulette(run, 2, all)[0]);
+  assert.throws(() => drawFromWishlist(run, 2, availableChampions(run, all).slice(0, 3), all), /trop tard/);
+  pickStarter(run, 2, spinRoulette(run, 2, all)[0]);
+  for (let i = 3; i < 5; i++) {
+    for (let n = 0; n < 3; n++) pickStarter(run, i, spinRoulette(run, i, all)[0]);
+  }
+  assert.equal(run.status, 'active');
+  assert.equal(run.players[0].champions.length, 2);
 });

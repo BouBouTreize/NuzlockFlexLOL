@@ -118,6 +118,8 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 .role { margin: .5rem 0 0; font: 700 1.4rem var(--pixel); }
 .riots { list-style: none; padding: 0; margin: 0 0 1.2rem; display: grid; gap: .6rem; }
 .riots li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; }
+.replace { margin-top: .6rem; }
+.replace form { margin-top: .6rem; }
 .role-choice div { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 .8rem; }
 .role-choice p { margin: .5rem 0 0; }
 .role-choice button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
@@ -229,6 +231,9 @@ dialog.wide { width: min(760px, 94vw); }
 .catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: .6rem; max-height: 52vh; overflow-y: auto; margin: .9rem 0; padding: 4px; }
 .catalog button { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; padding: .45rem .2rem; font-size: .8rem; overflow-wrap: anywhere; }
 .catalog img { width: 52px; height: 52px; }
+.catalog button[aria-pressed="true"], .catalog button[aria-pressed="true"]:hover { background: var(--gold); color: var(--ink); }
+.draft-actions { display: grid; gap: .6rem; }
+.draft-actions p { margin: 0; font-size: .85rem; }
 .contents { list-style: none; }
 .contents li { display: flex; flex-direction: column; align-items: center; gap: .25rem; font-size: .8rem; overflow-wrap: anywhere; }
 .choice { display: flex; flex-wrap: wrap; justify-content: center; gap: .7rem; margin-bottom: .7rem; }

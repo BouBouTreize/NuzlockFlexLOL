@@ -1,4 +1,5 @@
 export const STARTERS = 3;
+export const WISH_SIZE = 3;
 export const MAX_RIOT_ACCOUNTS = 3;
 
 export const REGION_NAMES = {

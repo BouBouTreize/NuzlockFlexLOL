@@ -27,7 +27,7 @@ export function viewFor(run, user, isRegistered, sync = null) {
       ...p,
       registered: accountsOf(players[i]).some((a) => !a.until && isRegistered(a.puuid)),
       // Les identifiants Riot internes ne sortent pas du serveur.
-      accounts: accountsOf(players[i]).filter((a) => !a.until).map(({ riotId, snapshot }) => ({ riotId, snapshot })),
+      accounts: accountsOf(players[i]).filter((a) => !a.until).map(({ riotId }) => ({ riotId })),
       ...(i === seat ? { offer, boxOffer, boxRegion, freeBoxes, wallet } : {}),
     })),
     sync,

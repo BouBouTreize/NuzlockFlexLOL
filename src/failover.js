@@ -85,6 +85,14 @@ export class FailoverRiot {
     );
   }
 
+  /** La chronologie désigne les joueurs par leur numéro dans la partie : rien à traduire. */
+  getTimeline(region, id) {
+    return this.#try(
+      () => this.#primary.getTimeline(region, id),
+      () => this.#backup.getTimeline(region, id),
+    );
+  }
+
   /** playerPuuids : les joueurs à reconnaître dans la partie. */
   getMatch(region, id, playerPuuids = []) {
     return this.#try(

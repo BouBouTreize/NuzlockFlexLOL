@@ -2,14 +2,19 @@ import { useApp } from '../context.js';
 import { boxName, REGION_NAMES, ROLE_NAMES } from '../utils.js';
 
 const LABELS = { win: 'Victoire', loss: 'Défaite', invalid: 'Victoire annulée' };
+const RANKS = { best: '★ Meilleur', worst: '▼ Moins bon' };
 
 function Line({ p }) {
   const { champ, icon } = useApp();
+  // Les anciennes parties enregistraient le gain sous le nom lp.
+  const points = p.points ?? p.lp;
   return (
     <span className={p.illegal ? 'illegal' : ''}>
       <img src={icon(p.championId)} alt={champ(p.championId).name} />
       <span>{p.riotId.split('#')[0]}
-        {Boolean(p.lp) && <><br /><b>+{p.lp} LP{p.estimated && ' (estimé)'}</b></>}
+        {Boolean(points) && <><br /><b>+{points} LP</b></>}
+        {p.rank && <><br /><b className={p.rank === 'best' ? 'ok' : 'warn'}>{RANKS[p.rank]}</b></>}
+        {p.score != null && <><br /><small className="muted">Note {Math.round(p.score)}/100</small></>}
         {p.illegal && <><br />non autorisé</>}
         {p.wrongRole && <><br /><b className="warn">{ROLE_NAMES[p.played] ?? '?'} au lieu de {ROLE_NAMES[p.role]}</b></>}
         {p.died.length > 0 && <><br />† {p.died.map((id) => champ(id).name).join(', ')}</>}

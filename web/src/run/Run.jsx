@@ -26,7 +26,7 @@ export default function Run({ id }) {
     <>
       <section className="head">
         <div><h1>{run.name}</h1>
-          <p className="score"><span className={`status ${run.status}`}>{STATUS[run.status]}</span><span className="status">{MODE_NAMES[run.settings.mode]}</span><b className="ok">{plural(run.wins, 'victoire')}</b><b className="warn">{plural(run.losses, 'défaite')}</b></p></div>
+          <p className="score"><span className={`status ${run.status}`}>{STATUS[run.status]}</span><span className="status">{MODE_NAMES[run.settings.mode]}</span>{run.settings.bonus && <span className="status">Bonus de performance</span>}<b className="ok">{plural(run.wins, 'victoire')}</b><b className="warn">{plural(run.losses, 'défaite')}</b></p></div>
         <div className="actions">
           {live && <>
             <span className="live"><i className={`dot ${run.sync?.error ? 'off' : ''}`}></i> Suivi en direct, vérifié à {checked}</span>
@@ -42,13 +42,12 @@ export default function Run({ id }) {
       </section>
       {live && run.sync?.backup && <p className="banner">La clé Riot principale ne répond pas : le suivi passe par la clé de secours.</p>}
       {run.sync?.error && <p className="banner error">{run.sync.error}</p>}
-      {run.pending && <p className="banner">{run.pending.win === true ? 'Victoire détectée' : run.pending.win === false ? 'Défaite détectée' : 'Partie détectée'} : en attente de la mise à jour des LP chez Riot…</p>}
-      {live && run.roles && <p className="banner">{run.nextRoles ? 'Les rôles de la partie suivante sont tirés : vous pouvez les préparer.' : 'Mode difficile : après chaque partie, attendez les nouveaux rôles avant de relancer.'}</p>}
+      {live && run.roles && <p className="banner">Mode difficile : après chaque partie, attendez les nouveaux rôles avant de relancer.</p>}
       {run.status === 'won' && <p className="banner victory">Vous êtes les Maîtres de la Ligue !</p>}
       {run.status === 'lost' && <p className="banner error">Game over. Un dresseur n’a plus de champion.</p>}
       {draft ? <>
         <h2>Choix des starters</h2>
-        <div className="players">{run.players.map((p, i) => <DraftCard key={i} run={run} p={p} i={i} busy={busy} act={act} />)}</div>
+        <div className="players">{run.players.map((p, i) => <DraftCard key={i} run={run} p={p} i={i} busy={busy} act={act} setModal={setModal} />)}</div>
       </> : <>
         <Stages run={run} />
         <div className="players">{run.players.map((p, i) => <PlayerCard key={i} run={run} p={p} i={i} busy={busy} act={act} setModal={setModal} />)}</div>

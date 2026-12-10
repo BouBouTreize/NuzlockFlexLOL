@@ -57,27 +57,63 @@ function RoleChoice({ run, p, busy, act }) {
 
 const ChosenRole = ({ role }) => <p className="role"><small>Rôle choisi</small> {ROLE_NAMES[role] ?? '…'}</p>;
 
-export function DraftCard({ run, p, i, busy, act }) {
+/** Réservé au créateur : confier la place d'un équipier à quelqu'un d'autre. */
+function Replace({ run, p, i, busy, act }) {
+  if (!run.canManage || i === run.you) return null;
+  const key = `replace-${i}`;
+  const submit = async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const riotId = new FormData(form).get('riotId');
+    if (!confirm(`Remplacer ${p.riotId} par ${riotId} ? Le nouveau joueur hérite de ses champions et de sa bourse.`)) return;
+    const details = form.closest('details');
+    if (await act('replace', { seat: i, riotId }, key)) {
+      form.reset();
+      details.open = false;
+    }
+  };
+  return (
+    <details className="replace">
+      <summary>Remplacer ce joueur</summary>
+      <form className="stack" onSubmit={submit}>
+        <label>Riot ID du remplaçant<input name="riotId" placeholder="Pseudo#TAG" required /></label>
+        <button disabled={busy === key}>{busy === key ? 'Vérification…' : 'Remplacer'}</button>
+      </form>
+    </details>
+  );
+}
+
+export function DraftCard({ run, p, i, busy, act, setModal }) {
   const roleMode = run.settings.mode === 'role';
   const mine = i === run.you;
   const count = p.champions.length;
+  // Le tirage sur liste coûte un starter.
+  const total = p.wished ? STARTERS - 1 : STARTERS;
+  const needsRole = roleMode && !p.role;
   return (
     <article className={`player s${i} ${mine ? 'mine' : ''}`}>
       <TrainerHead p={p} mine={mine} />
       {roleMode && <ChosenRole role={p.role} />}
       {roleMode && mine && <RoleChoice run={run} p={p} busy={busy} act={act} />}
-      <div className="team">{tiles(p.champions)}{Array.from({ length: STARTERS - count }, (_, n) => <div key={`slot-${n}`} className="slot">?</div>)}</div>
-      {count >= STARTERS ? <p className="ok">Starters choisis</p>
-        : !mine ? <p className="muted">En train de choisir ({count}/3)</p>
+      <div className="team">{tiles(p.champions)}{Array.from({ length: total - count }, (_, n) => <div key={`slot-${n}`} className="slot">?</div>)}</div>
+      {count >= total ? <p className="ok">Starters choisis</p>
+        : !mine ? <p className="muted">En train de choisir ({count}/{total})</p>
           : p.offer ? <>
-            <p>Starter {count + 1} sur 3 : choisis-en un</p>
+            <p>Starter {count + 1} sur {total} : choisis-en un</p>
             <Offer ids={p.offer} busy={busy === 'pick'} onPick={(championId) => act('pick', { championId })} />
-          </> : <button className="primary" disabled={busy === 'spin' || (roleMode && !p.role)} onClick={() => act('spin')}>Lancer la roulette {count + 1}/3</button>}
+          </> : <div className="draft-actions">
+            <button className="primary" disabled={busy === 'spin' || needsRole} onClick={() => act('spin')}>Lancer la roulette {count + 1}/{total}</button>
+            {!p.wished && count < STARTERS - 1 && <>
+              <button disabled={needsRole} onClick={() => setModal({ type: 'wishlist' })}>Choisir 3 champions</button>
+              <p className="muted">Tu en reçois un au hasard, mais tu n’auras que {STARTERS - 1} starters.</p>
+            </>}
+          </div>}
+      <Replace run={run} p={p} i={i} busy={busy} act={act} />
     </article>
   );
 }
 
-const Price = ({ lp }) => <b className="price">{lp} LP</b>;
+const Price = ({ points }) => <b className="price">{points} LP</b>;
 
 function Shop({ run, p, busy, act, setModal }) {
   const cost = run.settings.boxCost;
@@ -92,9 +128,9 @@ function Shop({ run, p, busy, act, setModal }) {
       </> : p.freeBoxes.length ? <>
         <button className="gift" disabled={busy === 'box'} onClick={() => act('box')}>{boxName(p.freeBoxes[0])} <b className="price">offerte</b></button>
         {p.freeBoxes.length > 1 && <p className="muted">Ensuite : {p.freeBoxes.slice(1).map((r) => REGION_NAMES[r] ?? 'toutes régions').join(', ')}</p>}
-      </> : <button className="primary" disabled={p.wallet < cost || busy === 'box'} onClick={() => act('box')}>Ouvrir une lootbox <Price lp={cost} /></button>}
-      <button onClick={() => setModal({ type: 'regions' })}>Lootbox d’une région <Price lp={run.regionCost} /></button>
-      <button disabled={p.wallet < run.directCost} onClick={() => setModal({ type: 'catalog' })}>Champion au choix <Price lp={run.directCost} /></button>
+      </> : <button className="primary" disabled={p.wallet < cost || busy === 'box'} onClick={() => act('box')}>Ouvrir une lootbox <Price points={cost} /></button>}
+      <button onClick={() => setModal({ type: 'regions' })}>Lootbox d’une région <Price points={run.regionCost} /></button>
+      <button disabled={p.wallet < run.directCost} onClick={() => setModal({ type: 'catalog' })}>Champion au choix <Price points={run.directCost} /></button>
     </div>
   );
 }
@@ -106,15 +142,14 @@ export function PlayerCard({ run, p, i, busy, act, setModal }) {
   return (
     <article className={`player s${i} ${mine ? 'mine' : ''}`}>
       <TrainerHead p={p} mine={mine} />
-      {p.accounts.map((a) => (
-        <p key={a.riotId} className="rank">{p.accounts.length > 1 && <><b>{a.riotId.split('#')[0]}</b> : </>}{a.snapshot ? a.snapshot.label : 'Non classé en Flex'}</p>
-      ))}
-      {run.status === 'active' && run.roles && <p className="role"><small>{run.nextRoles ? 'Rôle suivant' : 'Rôle imposé'}</small> {ROLE_NAMES[(run.nextRoles ?? run.roles).list[i]]}</p>}
+      {p.accounts.length > 1 && <p className="rank">Comptes : {p.accounts.map((a) => a.riotId.split('#')[0]).join(', ')}</p>}
+      {run.status === 'active' && run.roles && <p className="role"><small>Rôle imposé</small> {ROLE_NAMES[run.roles.list[i]]}</p>}
       {run.settings.mode === 'role' && <ChosenRole role={p.role} />}
       {mine ? <p className="wallet">{p.wallet} <small>LP</small></p> : <p className="muted private">Bourse privée</p>}
       <div className="team">{alive.length ? tiles(alive) : <p className="warn">Plus de champion{mine && ' : ouvre une lootbox !'}</p>}</div>
       {mine && run.status === 'active' && <Shop run={run} p={p} busy={busy} act={act} setModal={setModal} />}
       {dead.length > 0 && <details><summary>Cimetière ({dead.length})</summary><div className="team">{tiles(dead)}</div></details>}
+      {run.status === 'active' && <Replace run={run} p={p} i={i} busy={busy} act={act} />}
     </article>
   );
 }

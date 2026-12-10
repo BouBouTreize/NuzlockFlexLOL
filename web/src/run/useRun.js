@@ -43,14 +43,14 @@ export function useRun(id) {
     };
   }, [id]);
 
-  /** Envoie une action ; renvoie true si elle a réussi et que la page est toujours là. */
+  /** Envoie une action ; renvoie la réponse si elle a réussi et que la page est toujours là, sinon false. */
   const act = async (action, data = {}, key = action) => {
     setBusy(key);
     try {
       const result = await api(`/runs/${id}/${action}`, action === 'refresh' ? {} : data);
       if (!mounted.current) return false;
       setRun(result.run);
-      return true;
+      return result;
     } catch (err) {
       toast(err.message);
       return false;

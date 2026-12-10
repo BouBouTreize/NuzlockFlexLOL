@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context.js';
-import { byName, ofRegion, plural, portrait, REGION_NAMES, simplify } from '../utils.js';
+import { byName, ofRegion, plural, portrait, REGION_NAMES, simplify, STARTERS, WISH_SIZE } from '../utils.js';
 
 /** Les champions que tu peux encore obtenir : jamais obtenus par l'équipe, hors ceux de ta lootbox ouverte. */
 function useUnowned(run) {
@@ -86,7 +86,40 @@ function Catalog({ run, setModal, busy, act }) {
   );
 }
 
-const CONTENT = { reveal: Reveal, regions: Regions, region: Region, catalog: Catalog };
+/** Trois champions désignés, dont un tiré au sort comme starter. */
+function Wishlist({ run, setModal, busy, act }) {
+  const { champ, icon } = useApp();
+  const [search, setSearch] = useState('');
+  const [chosen, setChosen] = useState([]);
+  const query = simplify(search);
+  const list = useUnowned(run).filter((c) => simplify(c.name).includes(query)).sort(byName);
+  const toggle = (id) => setChosen((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]));
+  const roll = async () => {
+    const names = chosen.map((id) => champ(id).name).join(', ');
+    if (!confirm(`Tirer au sort parmi ${names} ? Tu n’auras que ${STARTERS - 1} starters au lieu de ${STARTERS}.`)) return;
+    const result = await act('wishlist', { championIds: chosen });
+    if (result) setModal({ type: 'reveal', championId: result.championId });
+  };
+  return (
+    <>
+      <h2>Choisis {WISH_SIZE} champions</h2>
+      <p>L’un d’eux sera tiré au sort. En échange, tu auras un starter en moins.</p>
+      <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un champion" aria-label="Rechercher un champion" autoFocus />
+      <div className="catalog">
+        {list.map((c) => (
+          <button key={c.id} aria-pressed={chosen.includes(c.id)} disabled={chosen.length >= WISH_SIZE && !chosen.includes(c.id)} onClick={() => toggle(c.id)}>
+            <img src={icon(c.id)} alt="" loading="lazy" /><span>{c.name}</span></button>
+        ))}
+      </div>
+      <p>{chosen.length ? chosen.map((id) => champ(id).name).join(', ') : 'Aucun champion choisi'}</p>
+      <div className="choice">
+        <button className="primary" disabled={chosen.length !== WISH_SIZE || busy === 'wishlist'} onClick={roll}>Tirer au sort ({chosen.length}/{WISH_SIZE})</button>
+      </div>
+    </>
+  );
+}
+
+const CONTENT = { reveal: Reveal, regions: Regions, region: Region, catalog: Catalog, wishlist: Wishlist };
 
 export default function RunDialog({ modal, ...props }) {
   const ref = useRef(null);

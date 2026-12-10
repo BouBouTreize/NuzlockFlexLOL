@@ -91,6 +91,11 @@ export class RiotClient {
     );
   }
 
+  /** La partie minute par minute : or, expérience, dégâts et éliminations. */
+  getTimeline(region, id) {
+    return this.#get(REGIONS[region].match, `/lol/match/v5/matches/${encodeURIComponent(id)}/timeline`);
+  }
+
   async getMatch(region, id) {
     if (!this.#matches.has(id)) {
       const match = await this.#get(REGIONS[region].match, `/lol/match/v5/matches/${encodeURIComponent(id)}`);

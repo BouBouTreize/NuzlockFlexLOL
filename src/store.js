@@ -183,7 +183,7 @@ export class Db {
   async indexAccounts(id) {
     const { run } = await this.getRun(id);
     await this.prisma.$transaction(run.players.map((p, seat) => this.prisma.runPlayer.update({
-      where: { runId_seat: { runId: id, seat } }, data: { altPuuids: altPuuids(p) },
+      where: { runId_seat: { runId: id, seat } }, data: { puuid: p.puuid, riotId: p.riotId, altPuuids: altPuuids(p) },
     })));
   }
 

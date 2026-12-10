@@ -1,9 +1,8 @@
 // Détection des parties terminées et application à la run.
-import { accountsOf, applyMatch, isHard, playableAt, rollRoles } from './game.js';
-import { isUpdated, settle, toSnapshot } from './lp.js';
+import { accountsOf, applyMatch, playableAt } from './game.js';
+import { scorePlayers } from './performance.js';
 import { FLEX_QUEUE_ID } from './riot.js';
 
-export const LP_TIMEOUT = 10 * 60_000;
 /** Un compte dissocié est encore surveillé ce temps-là, pour les parties jouées juste avant. */
 const UNLINKED_GRACE = 24 * 3_600_000;
 
@@ -21,7 +20,7 @@ export function readMatch(run, dto) {
   const remake = info.gameDuration < 300 || info.participants.some((p) => p.gameEndedInEarlySurrender);
   if (remake) return { ...base, kind: 'skip' };
   const fullTeam = involved.length === run.players.length && new Set(found.map((p) => p.teamId)).size === 1;
-  if (!fullTeam) return { ...base, kind: 'partial', wins: found.map((p) => p?.win ?? false) };
+  if (!fullTeam) return { ...base, kind: 'partial' };
   return { ...base, kind: 'team', win: found[0].win, picks: found.map((p) => p.championId), positions: found.map((p) => p.teamPosition) };
 }
 
@@ -40,55 +39,35 @@ export async function syncRun(run, riot, now = Date.now) {
 
   const matches = [];
   const puuids = accounts.map((a) => a.puuid);
-  for (const id of ids) matches.push(readMatch(run, await riot.getMatch(run.region, id, puuids)));
+  for (const id of ids) {
+    const dto = await riot.getMatch(run.region, id, puuids);
+    matches.push({ ...readMatch(run, dto), dto });
+  }
   matches.sort((a, b) => a.start - b.start);
 
   let changed = false;
-  for (const match of matches) {
+  for (const { dto, ...match } of matches) {
     if (run.status !== 'active') break;
-    if (match.start < run.activeAt || match.kind === 'skip') {
-      run.processed.push(match.id);
-      changed = true;
-      continue;
+    // Seules les parties jouées par toute l'équipe, pendant la run, comptent.
+    if (match.start >= run.activeAt && match.kind === 'team') {
+      if (run.settings.bonus) match.scores = await scoresOf(run, riot, match, dto);
+      // La run a pu être abandonnée pendant les appels réseau.
+      if (run.status !== 'active') break;
+      applyMatch(run, match, now());
     }
-
-    // Mode difficile : les rôles suivants sont révélés sans attendre la mise à jour des LP.
-    if (match.kind === 'team' && isHard(run) && !run.nextRoles) {
-      run.nextRoles = rollRoles(now());
-      changed = true;
-    }
-
-    // Les parties jouées sans l'équipe complète ne comptent pas, mais déplacent les LP.
-    // Le classement suivi est celui du compte réellement joué.
-    const played = [];
-    const after = [];
-    for (const i of match.involved) {
-      played[i] = accountsOf(run.players[i]).find((a) => a.puuid === match.puuids[i]);
-      after[i] = toSnapshot(await riot.getFlexEntry(run.region, played[i].puuid));
-    }
-    // La run a pu être abandonnée pendant les appels réseau.
-    if (run.status !== 'active') break;
-
-    const since = run.pending?.matchId === match.id ? run.pending.since : now();
-    const ready = match.involved.every((i) => isUpdated(played[i].snapshot, after[i]));
-    if (!ready && now() - since < LP_TIMEOUT) {
-      const win = match.kind === 'team' ? match.win : null;
-      changed ||= run.pending?.matchId !== match.id;
-      run.pending = { matchId: match.id, since, win };
-      break; // on garde l'ordre chronologique : nouvel essai au prochain passage
-    }
-
-    const gains = [];
-    for (const i of match.involved) {
-      const won = match.kind === 'team' ? match.win : match.wins[i];
-      const result = settle(played[i].snapshot, after[i], won);
-      played[i].snapshot = result.next;
-      gains[i] = { lp: result.lp, estimated: result.estimated };
-    }
-    if (match.kind === 'team') applyMatch(run, match, gains, now());
     run.processed.push(match.id);
-    run.pending = null;
     changed = true;
   }
   return changed;
+}
+
+async function scoresOf(run, riot, match, dto) {
+  let timeline = null;
+  try {
+    timeline = await riot.getTimeline?.(run.region, match.id);
+  } catch (e) {
+    // Sans chronologie, la note se fait sur les statistiques de fin de partie.
+    console.warn(`Chronologie de ${match.id} indisponible : ${e.message}`);
+  }
+  return scorePlayers(dto, timeline, match.puuids);
 }

@@ -3,11 +3,20 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 export const TEAM_SIZE = 5;
 export const STARTERS = 3;
+/** Nombre de champions à désigner pour le tirage « sur liste ». */
+export const WISH_SIZE = 3;
 export const ROULETTE_SIZE = 5;
 export const BOX_SIZE = 3;
 export const DIRECT_FACTOR = 2.5;
 export const REGION_FACTOR = 1.5;
-export const DEFAULT_LP = 20;
+/** LP gagnés par chaque joueur à chaque victoire : un montant fixe, sans rapport avec le classement Riot. */
+export const WIN_POINTS = 20;
+/** Prix d'une lootbox, le même pour toutes les runs. */
+export const BOX_COST = 20;
+// Bonus de performance : multiplicateurs appliqués aux LP d'une victoire.
+export const BEST_FACTOR = 1.5;
+export const WORST_FACTOR = 0.75;
+export const DEFEAT_BEST_FACTOR = 0.5;
 /** Postes au sens de match-v5 (teamPosition). */
 export const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 
@@ -43,7 +52,7 @@ export function buildStages(winsPerArena, rng = randomInt) {
   ];
 }
 
-export function createRun({ name, region, players, winsPerArena = 1, boxCost = 20, mode = 'easy' }, now = Date.now()) {
+export function createRun({ name, region, players, winsPerArena = 1, mode = 'easy', bonus = false }, now = Date.now()) {
   if (players.length !== TEAM_SIZE) throw new GameError('Il faut exactement 5 comptes Riot.');
   if (new Set(players.map((p) => p.puuid)).size !== TEAM_SIZE) {
     throw new GameError('Le même compte est présent plusieurs fois.');
@@ -57,9 +66,8 @@ export function createRun({ name, region, players, winsPerArena = 1, boxCost = 2
     endedAt: null,
     status: 'draft',
     // 'role' : facile (champions du rôle choisi), 'easy' : normal, 'hard' : difficile.
-    settings: { winsPerArena, boxCost, mode },
+    settings: { winsPerArena, boxCost: BOX_COST, mode, bonus },
     roles: null, // mode difficile : { list: un poste par joueur, at: date du tirage }
-    nextRoles: null, // tirés dès qu'une partie est détectée, appliqués une fois ses LP connus
     stages: buildStages(winsPerArena),
     wins: 0,
     losses: 0,
@@ -67,7 +75,6 @@ export function createRun({ name, region, players, winsPerArena = 1, boxCost = 2
       puuid: p.puuid,
       riotId: p.riotId,
       role: null, // mode facile : le poste choisi par le joueur
-      snapshot: p.snapshot ?? null,
       wallet: 0,
       champions: [],
       offer: null,
@@ -77,7 +84,6 @@ export function createRun({ name, region, players, winsPerArena = 1, boxCost = 2
     })),
     history: [],
     processed: [],
-    pending: null,
   };
 }
 
@@ -114,9 +120,25 @@ export function setAlternates(run, index, accounts, now = Date.now()) {
     return { ...old, until: old.until ?? now };
   });
   const added = wanted.filter((a) => !before.some((old) => old.puuid === a.puuid))
-    .map((a) => ({ puuid: a.puuid, riotId: a.riotId, snapshot: null, since: now }));
+    .map((a) => ({ puuid: a.puuid, riotId: a.riotId, since: now }));
   player.alts = [...kept, ...added];
   return added;
+}
+
+/**
+ * Confie une place à un autre joueur, qui hérite de tout : champions, morts compris, bourse, lootbox et rôle.
+ * Les anciens comptes sont datés : une partie lancée avant le remplacement compte encore avec eux.
+ */
+export function replacePlayer(run, index, { puuid, riotId }, now = Date.now()) {
+  if (run.status !== 'draft' && run.status !== 'active') throw new GameError('La run est terminée.');
+  const player = getPlayer(run, index);
+  const taken = run.players.some((p, i) => (i === index
+    ? p.puuid === puuid
+    : accountsOf(p).some((a) => a.puuid === puuid && !a.until)));
+  if (taken) throw new GameError(`${riotId} est déjà dans l’équipe.`);
+  const retired = accountsOf(player).filter((a) => a.puuid !== puuid)
+    .map((a) => ({ puuid: a.puuid, riotId: a.riotId, since: a.since, until: a.until ?? now }));
+  Object.assign(player, { puuid, riotId, since: now, alts: retired });
 }
 
 export const aliveChampions = (player) => player.champions.filter((c) => !c.diedAt);
@@ -154,10 +176,43 @@ export function championPool(run, index, allIds, championRoles) {
   return allIds.filter((id) => championRoles[id]?.includes(role));
 }
 
+/** Un joueur qui a tiré sur sa liste a un starter de moins. */
+export const startersOf = (player) => (player.wished ? STARTERS - 1 : STARTERS);
+
+function startIfDrafted(run, now) {
+  if (!run.players.every((p) => p.champions.length >= startersOf(p))) return;
+  run.status = 'active';
+  run.activeAt = now;
+  if (isHard(run)) run.roles = rollRoles(now);
+}
+
+/**
+ * À la place d'une roulette, un joueur désigne 3 champions et en reçoit un au hasard.
+ * En échange il aura un starter en moins : une seule fois, et tant qu'il lui reste ce starter à perdre.
+ */
+export function drawFromWishlist(run, index, wishes, allIds, rng = randomInt, now = Date.now()) {
+  if (run.status !== 'draft') throw new GameError('La draft est terminée.');
+  const player = getPlayer(run, index);
+  if (player.wished) throw new GameError('Tu as déjà utilisé ta liste.');
+  // Pas pendant une roulette ouverte : la liste ne sert pas à esquiver un mauvais tirage.
+  if (player.offer) throw new GameError('Choisis d’abord un champion de ta roulette.');
+  if (player.champions.length >= STARTERS - 1) throw new GameError('Il est trop tard pour utiliser ta liste.');
+  if (!Array.isArray(wishes) || wishes.length !== WISH_SIZE || new Set(wishes).size !== WISH_SIZE) {
+    throw new GameError(`Choisis ${WISH_SIZE} champions différents.`);
+  }
+  const available = new Set(availableChampions(run, allIds));
+  if (!wishes.every((id) => available.has(id))) throw new GameError('L’un de ces champions n’est pas disponible.');
+  const championId = wishes[rng(WISH_SIZE)];
+  player.wished = true;
+  obtain(player, championId, 'starter', now);
+  startIfDrafted(run, now);
+  return championId;
+}
+
 export function spinRoulette(run, index, allIds, rng = randomInt) {
   if (run.status !== 'draft') throw new GameError('La draft est terminée.');
   const player = getPlayer(run, index);
-  if (player.champions.length >= STARTERS) throw new GameError('Ce joueur a déjà ses 3 starters.');
+  if (player.champions.length >= startersOf(player)) throw new GameError('Ce joueur a déjà tous ses starters.');
   // Le tirage est conservé : recharger la page ne permet pas de relancer.
   player.offer ??= draw(availableChampions(run, allIds), ROULETTE_SIZE, rng);
   return player.offer;
@@ -169,11 +224,7 @@ export function pickStarter(run, index, championId, now = Date.now()) {
   if (!player.offer?.includes(championId)) throw new GameError('Ce champion n’est pas dans la roulette.');
   player.champions.push({ id: championId, source: 'starter', obtainedAt: now, diedAt: null });
   player.offer = null;
-  if (run.players.every((p) => p.champions.length === STARTERS)) {
-    run.status = 'active';
-    run.activeAt = now;
-    if (isHard(run)) run.roles = rollRoles(now);
-  }
+  startIfDrafted(run, now);
 }
 
 export const isHard = (run) => run.settings.mode === 'hard';
@@ -262,9 +313,9 @@ export function currentStageIndex(run) {
 /**
  * Applique le résultat d'une partie jouée à 5.
  * match = { id, start, end, win, picks: [championId dans l'ordre des joueurs], positions: [poste joué] }
- * gains = [{ lp, estimated }] dans l'ordre des joueurs
+ * match.scores : une note par joueur, seulement avec le bonus de performance.
  */
-export function applyMatch(run, match, gains, now = Date.now()) {
+export function applyMatch(run, match, now = Date.now()) {
   if (run.status !== 'active') return null;
   const lines = run.players.map((player, i) => {
     const championId = match.picks[i];
@@ -273,7 +324,7 @@ export function applyMatch(run, match, gains, now = Date.now()) {
     );
     const role = isHard(run) ? run.roles.list[i] : null;
     const played = match.positions?.[i] || null; // Riot ne le renseigne pas toujours : pas de sanction dans ce cas
-    return { player, championId, owned, role, played, wrongRole: Boolean(role && played && played !== role), lp: 0, estimated: false, died: [] };
+    return { player, championId, owned, role, played, wrongRole: Boolean(role && played && played !== role), points: 0, rank: null, died: [] };
   });
   // Mode difficile : une partie lancée avant le tirage n'a pas pu respecter les rôles.
   const early = isHard(run) && match.start < run.roles.at;
@@ -288,11 +339,7 @@ export function applyMatch(run, match, gains, now = Date.now()) {
   } else if (match.win) {
     result = 'win';
     run.wins += 1;
-    lines.forEach((l, i) => {
-      l.lp = gains[i].lp;
-      l.estimated = gains[i].estimated;
-      l.player.wallet += l.lp;
-    });
+    awardPoints(run, true, lines, match.scores);
     // Arène terminée : chaque joueur reçoit une lootbox des champions de sa région.
     if (stage.type === 'arena' && currentStageIndex(run) > stageIndex) {
       freeBox = stage.region;
@@ -301,6 +348,7 @@ export function applyMatch(run, match, gains, now = Date.now()) {
   } else {
     result = 'loss';
     run.losses += 1;
+    awardPoints(run, false, lines, match.scores);
     // C'est toujours le champion joué qui meurt, même s'il n'était pas autorisé.
     for (const l of lines) {
       let owner = l;
@@ -336,18 +384,41 @@ export function applyMatch(run, match, gains, now = Date.now()) {
       role: l.role,
       played: l.played,
       wrongRole: l.wrongRole,
-      lp: l.lp,
-      estimated: l.estimated,
+      points: l.points,
+      rank: l.rank,
+      score: match.scores && run.settings.bonus ? match.scores[lines.indexOf(l)] : null,
       died: l.died,
     })),
   };
   run.history.unshift(entry);
   if (isHard(run)) {
-    run.roles = run.nextRoles ?? rollRoles(now);
-    run.nextRoles = null;
+    run.roles = rollRoles(now);
   }
   checkEnd(run, match.end);
   return entry;
+}
+
+/**
+ * Victoire : les mêmes LP pour tous ; avec le bonus, le meilleur en gagne plus et le moins bon moins.
+ * Défaite : rien, sauf avec le bonus une compensation pour le meilleur (s'il jouait un champion autorisé).
+ */
+function awardPoints(run, win, lines, scores) {
+  const ranked = run.settings.bonus && scores;
+  const best = ranked ? scores.indexOf(Math.max(...scores)) : -1;
+  // lastIndexOf : à égalité parfaite, le meilleur et le moins bon restent deux joueurs différents.
+  const worst = ranked ? scores.lastIndexOf(Math.min(...scores)) : -1;
+  lines.forEach((l, i) => {
+    let factor = win ? 1 : 0;
+    if (i === best && (win || l.owned)) {
+      factor = win ? BEST_FACTOR : DEFEAT_BEST_FACTOR;
+      l.rank = 'best';
+    } else if (i === worst && win) {
+      factor = WORST_FACTOR;
+      l.rank = 'worst';
+    }
+    l.points = Math.round(WIN_POINTS * factor);
+    l.player.wallet += l.points;
+  });
 }
 
 /** Un champion obtenu ou mort disparaît des lootbox en attente ; une lootbox vidée est rendue. */
@@ -376,6 +447,8 @@ export function checkEnd(run, now = Date.now()) {
 
 /** Met à niveau les runs enregistrées avant les lootbox par région. */
 export function migrateRun(run) {
+  // Les runs créées quand le prix était réglable passent au prix unique.
+  run.settings.boxCost = BOX_COST;
   for (const p of run.players) {
     if (!Array.isArray(p.freeBoxes)) p.freeBoxes = Array(p.freeBoxes ?? 0).fill(null);
     p.boxRegion ??= null;
@@ -391,5 +464,4 @@ export function abandonRun(run, now = Date.now()) {
   if (run.status !== 'draft' && run.status !== 'active') throw new GameError('La run est déjà terminée.');
   run.status = 'abandoned';
   run.endedAt = now;
-  run.pending = null;
 }

@@ -53,9 +53,9 @@ Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ou
 
 ## Comptes
 
-1. Chaque joueur crée un compte (identifiant et mot de passe) et associe jusqu’à 3 Riot ID. La propriété d’un compte Riot n’est pas vérifiée ; un même compte Riot ne peut être associé qu’une fois. Dans une run, chacun joue avec n’importe lequel de ses comptes de la même région : champions et bourse sont communs, les LP sont ceux du compte joué. Un compte ajouté en cours de run ne compte que pour les parties suivantes.
+1. Chaque joueur crée un compte (identifiant et mot de passe) et associe jusqu’à 3 Riot ID. La propriété d’un compte Riot n’est pas vérifiée ; un même compte Riot ne peut être associé qu’une fois. Dans une run, chacun joue avec n’importe lequel de ses comptes de la même région : champions et bourse sont communs. Un compte ajouté en cours de run ne compte que pour les parties suivantes.
 2. Un joueur lance une run en indiquant les Riot ID de ses 4 équipiers. Chacun retrouve la run sur la page « Mes runs » dès que son compte Riot est associé.
-3. Une run n’est visible que par ses 5 joueurs. Chacun fait seul sa roulette et ses achats ; sa bourse, sa roulette et sa lootbox en cours sont masquées aux autres. Les champions, les gains et l’historique sont visibles par l’équipe. Seul le créateur peut abandonner la run.
+3. Une run n’est visible que par ses 5 joueurs. Chacun fait seul sa roulette et ses achats ; sa bourse, sa roulette et sa lootbox en cours sont masquées aux autres. Les champions, les gains et l’historique sont visibles par l’équipe. Seul le créateur peut abandonner la run ou remplacer un équipier. Le remplaçant hérite de tout (champions, morts compris, bourse, lootbox, rôle) ; une partie lancée avant le remplacement compte encore avec l’ancien joueur.
 
 ## Administration
 
@@ -63,16 +63,17 @@ Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ou
 
 ## Règles
 
-- 5 comptes Riot par run. Chaque joueur fait 3 fois une roulette de 5 champions et en garde un à chaque fois.
+- 5 comptes Riot par run. Chaque joueur fait 3 fois une roulette de 5 champions et en garde un à chaque fois. Une fois, à la place de sa première ou de sa deuxième roulette, il peut désigner 3 champions et en recevoir un au hasard : il n’a alors que 2 starters.
 - 8 arènes, dans un ordre tiré au hasard à chaque run, puis la Ligue (Conseil des 4 et Maître, ordre fixe). Le nombre de victoires par arène est réglable.
 - Difficulté au choix à la création. **Facile** : avant sa draft, chacun choisit un rôle différent et n’obtient que des champions de ce rôle (liste dans `src/roles.json`) ; le rôle joué en partie n’est pas contrôlé. **Normal** : tous les champions, chacun joue le rôle qu’il veut. **Difficile** : un rôle (Top, Jungle, Mid, ADC, Support) est tiré au hasard pour chaque joueur, puis retiré après chaque partie jouée à 5. Avec un mauvais rôle, ou si la partie est lancée avant le tirage, la victoire est annulée. Le rôle joué est celui que Riot détecte.
 - Seules les parties Flex classées jouées par les 5 dans la même équipe comptent. Les remakes sont ignorés.
-- Victoire : chaque joueur reçoit en monnaie les LP qu’il a gagnés.
+- Victoire : chaque joueur gagne 20 LP, la monnaie du jeu. C’est un montant fixe : le classement Riot n’est pas consulté.
+- **Bonus de performance** (case à cocher à la création) : victoire, 30 LP au meilleur joueur et 15 au moins bon ; défaite, 10 LP au meilleur s’il jouait un champion autorisé. La note (`src/performance.js`) est la moyenne de la partie découpée en tranches de 5 minutes : phase de lane (jusqu’à 15 min), dégâts, participation aux kills, kills, assists, moins une pénalité pour les morts.
 - Défaite : les champions joués meurent.
-- Lootbox (50 LP par défaut) : 3 champions aléatoires que l’équipe n’a jamais eus, le joueur en garde un.
+- Lootbox (20 LP) : 3 champions aléatoires que l’équipe n’a jamais eus, le joueur en garde un.
 - Fin d’arène : chaque joueur reçoit une lootbox gratuite contenant uniquement des champions de la région de l’arène (pas pour les matchs de la Ligue). S’il n’en reste aucun, elle s’ouvre à tous les champions. Ces lootbox ne réservent pas leurs champions : le premier qui choisit l’emporte. Les régions sont dans `src/regions.json`.
-- Lootbox d’une région : 3 champions de la région choisie, pour 1,5 fois le prix d’une lootbox (75 LP par défaut). Comme celles d’arène, elle ne réserve pas ses champions. Les champions absents de `src/regions.json` forment la région Runeterra.
-- Champion au choix : n’importe quel champion jamais obtenu, pour 2,5 fois le prix d’une lootbox (125 LP par défaut).
+- Lootbox d’une région : 3 champions de la région choisie, pour 1,5 fois le prix d’une lootbox (30 LP). Comme celles d’arène, elle ne réserve pas ses champions. Les champions absents de `src/regions.json` forment la région Runeterra.
+- Champion au choix : n’importe quel champion jamais obtenu, pour 2,5 fois le prix d’une lootbox (50 LP).
 - Champion non autorisé : la victoire est annulée ; en cas de défaite, le champion joué meurt quand même (il ne pourra plus être obtenu).
 - La run est perdue si un joueur n’a plus de champion vivant ni assez de LP pour une lootbox.
 
@@ -87,8 +88,6 @@ Si `API_RIOT2` est renseignée, elle prend le relais quand la clé principale es
 ## Limites
 
 - Riot ne signale pas les parties : le site interroge l’API régulièrement. Un résultat apparaît après la fin de la partie, avec le délai de publication de Riot.
-- L’API ne donne pas les LP d’une partie : ils sont calculés en comparant le classement avant et après. En placements, ou si le calcul est impossible, le gain est de 20 LP, marqué « estimé ».
 - Une clé de développement Riot expire toutes les 24 h. Pour un usage durable, demander une clé « Personal » sur https://developer.riotgames.com.
 - Pas de récupération de mot de passe.
 - Hors Vercel, le serveur parle en HTTP. Pour un accès par internet, le placer derrière un proxy HTTPS, sinon les mots de passe circulent en clair.
-- Si plusieurs parties se terminent sans qu’aucune vérification ait eu lieu entre elles, leurs LP ne peuvent pas être séparés : certains gains sont estimés à 20 LP.
