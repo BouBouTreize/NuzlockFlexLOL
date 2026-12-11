@@ -16,6 +16,10 @@ export const boxName = (region) => (region ? `Lootbox ${ofRegion(region)}` : 'Lo
 
 export const ROLE_NAMES = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Support' };
 
+export const QUEUE_NAMES = { flex: 'Équipe Flex', ranked: 'Solo classé', draft: 'Solo draft' };
+/** La partie à lancer, selon le type de run. */
+export const QUEUE_GAMES = { flex: 'une Flex à 5', ranked: 'une classée Solo/Duo', draft: 'une draft normale' };
+
 export const MODE_NAMES = { role: 'Facile', easy: 'Normal', hard: 'Difficile' };
 
 export const STATUS = { draft: 'Draft des starters', active: 'En cours', won: 'Ligue remportée', lost: 'Run perdue', abandoned: 'Abandonnée' };

@@ -177,6 +177,7 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 
 /* Cartes dresseur */
 .players { display: grid; grid-template-columns: repeat(auto-fit, minmax(232px, 1fr)); gap: 1.1rem; margin-bottom: 2rem; align-items: start; }
+.players.solo { grid-template-columns: minmax(0, 420px); justify-content: center; }
 .player { background: var(--paper); border: 3px solid var(--line); border-radius: 8px; box-shadow: var(--drop); padding: 0 .9rem 1rem; }
 .player.mine { box-shadow: 0 0 0 4px var(--gold), 0 5px 0 4px var(--ink); }
 .trainer { position: relative; height: 104px; margin: 0 -.9rem .7rem; background: var(--seat); border-bottom: 6px solid var(--seat); border-radius: 5px 5px 0 0; overflow: hidden; }

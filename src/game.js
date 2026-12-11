@@ -2,6 +2,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 
 export const TEAM_SIZE = 5;
+/** Joueurs par type de run : l'équipe en Flex, ou un joueur seul en classée solo ou en draft normale. */
+export const QUEUE_SIZES = { flex: TEAM_SIZE, ranked: 1, draft: 1 };
 export const STARTERS = 3;
 /** Nombre de champions à désigner pour le tirage « sur liste ». */
 export const WISH_SIZE = 3;
@@ -52,9 +54,11 @@ export function buildStages(winsPerArena, rng = randomInt) {
   ];
 }
 
-export function createRun({ name, region, players, winsPerArena = 1, mode = 'easy', bonus = false }, now = Date.now()) {
-  if (players.length !== TEAM_SIZE) throw new GameError('Il faut exactement 5 comptes Riot.');
-  if (new Set(players.map((p) => p.puuid)).size !== TEAM_SIZE) {
+export function createRun({ name, region, players, winsPerArena = 1, mode = 'easy', bonus = false, queue = 'flex' }, now = Date.now()) {
+  const size = QUEUE_SIZES[queue];
+  if (!size) throw new GameError('Type de run inconnu.');
+  if (players.length !== size) throw new GameError(size === 1 ? 'Une run solo se joue seul.' : 'Il faut exactement 5 comptes Riot.');
+  if (new Set(players.map((p) => p.puuid)).size !== size) {
     throw new GameError('Le même compte est présent plusieurs fois.');
   }
   return {
@@ -66,7 +70,7 @@ export function createRun({ name, region, players, winsPerArena = 1, mode = 'eas
     endedAt: null,
     status: 'draft',
     // 'role' : facile (champions du rôle choisi), 'easy' : normal, 'hard' : difficile.
-    settings: { winsPerArena, boxCost: BOX_COST, mode, bonus },
+    settings: { winsPerArena, boxCost: BOX_COST, mode, bonus, queue },
     roles: null, // mode difficile : { list: un poste par joueur, at: date du tirage }
     stages: buildStages(winsPerArena),
     wins: 0,
@@ -311,9 +315,10 @@ export function currentStageIndex(run) {
 }
 
 /**
- * Applique le résultat d'une partie jouée à 5.
+ * Applique le résultat d'une partie jouée par tous les joueurs de la run.
  * match = { id, start, end, win, picks: [championId dans l'ordre des joueurs], positions: [poste joué] }
  * match.scores : une note par joueur, seulement avec le bonus de performance.
+ * match.mateScores : en solo, les notes des coéquipiers de la partie, auxquels le joueur est comparé.
  */
 export function applyMatch(run, match, now = Date.now()) {
   if (run.status !== 'active') return null;
@@ -339,7 +344,7 @@ export function applyMatch(run, match, now = Date.now()) {
   } else if (match.win) {
     result = 'win';
     run.wins += 1;
-    awardPoints(run, true, lines, match.scores);
+    awardPoints(run, true, lines, match);
     // Arène terminée : chaque joueur reçoit une lootbox des champions de sa région.
     if (stage.type === 'arena' && currentStageIndex(run) > stageIndex) {
       freeBox = stage.region;
@@ -348,7 +353,7 @@ export function applyMatch(run, match, now = Date.now()) {
   } else {
     result = 'loss';
     run.losses += 1;
-    awardPoints(run, false, lines, match.scores);
+    awardPoints(run, false, lines, match);
     // C'est toujours le champion joué qui meurt, même s'il n'était pas autorisé.
     for (const l of lines) {
       let owner = l;
@@ -402,11 +407,14 @@ export function applyMatch(run, match, now = Date.now()) {
  * Victoire : les mêmes LP pour tous ; avec le bonus, le meilleur en gagne plus et le moins bon moins.
  * Défaite : rien, sauf avec le bonus une compensation pour le meilleur (s'il jouait un champion autorisé).
  */
-function awardPoints(run, win, lines, scores) {
-  const ranked = run.settings.bonus && scores;
-  const best = ranked ? scores.indexOf(Math.max(...scores)) : -1;
+function awardPoints(run, win, lines, { scores, mateScores = [] }) {
+  // Les coéquipiers hors run sont notés après les joueurs : ils peuvent prendre une place, sans rien gagner.
+  const all = run.settings.bonus && scores ? [...scores, ...mateScores] : [];
+  // Seul, il n'y a personne à qui se comparer : pas de classement.
+  const ranked = all.length > 1;
+  const best = ranked ? all.indexOf(Math.max(...all)) : -1;
   // lastIndexOf : à égalité parfaite, le meilleur et le moins bon restent deux joueurs différents.
-  const worst = ranked ? scores.lastIndexOf(Math.min(...scores)) : -1;
+  const worst = ranked ? all.lastIndexOf(Math.min(...all)) : -1;
   lines.forEach((l, i) => {
     let factor = win ? 1 : 0;
     if (i === best && (win || l.owned)) {
@@ -449,6 +457,7 @@ export function checkEnd(run, now = Date.now()) {
 export function migrateRun(run) {
   // Les runs créées quand le prix était réglable passent au prix unique.
   run.settings.boxCost = BOX_COST;
+  run.settings.queue ??= 'flex';
   for (const p of run.players) {
     if (!Array.isArray(p.freeBoxes)) p.freeBoxes = Array(p.freeBoxes ?? 0).fill(null);
     p.boxRegion ??= null;

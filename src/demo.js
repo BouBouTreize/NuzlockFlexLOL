@@ -1,7 +1,10 @@
 // Faux client Riot pour essayer le site sans clé ni parties réelles (npm run demo).
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { accountsOf, aliveChampions } from './game.js';
-import { FLEX_QUEUE_ID } from './riot.js';
+import { QUEUE_IDS } from './riot.js';
+
+/** Des statistiques au hasard, pour essayer le bonus de performance. */
+const randomStats = () => ({ kills: randomInt(15), deaths: randomInt(12), assists: randomInt(20), totalDamageDealtToChampions: randomInt(5000, 40000) });
 
 export class DemoRiot {
   #matches = new Map();
@@ -30,14 +33,16 @@ export class DemoRiot {
       // Un compte au hasard parmi ceux de la place, pour essayer les comptes multiples.
       const linked = accountsOf(player).filter((a) => !a.until);
       const account = linked[randomInt(linked.length)];
-      // Des statistiques au hasard, pour essayer le bonus de performance.
-      const stats = { kills: randomInt(15), deaths: randomInt(12), assists: randomInt(20), totalDamageDealtToChampions: randomInt(5000, 40000) };
-      participants.push({ ...stats, puuid: account.puuid, teamId: 100, championId: champion, teamPosition: run.roles?.list[participants.length] ?? '', win, gameEndedInEarlySurrender: false });
+      participants.push({ ...randomStats(), puuid: account.puuid, teamId: 100, championId: champion, teamPosition: run.roles?.list[participants.length] ?? '', win, gameEndedInEarlySurrender: false });
+    }
+    // En solo, 4 inconnus complètent l'équipe.
+    while (participants.length < 5) {
+      participants.push({ ...randomStats(), puuid: `demo-mate-${participants.length}`, teamId: 100, championId: 1, teamPosition: '', win, gameEndedInEarlySurrender: false });
     }
     const now = Date.now();
     this.#matches.set(id, {
       metadata: { matchId: id },
-      info: { queueId: FLEX_QUEUE_ID, gameStartTimestamp: now, gameEndTimestamp: now + 1, gameDuration: 1800, participants },
+      info: { queueId: QUEUE_IDS[run.settings.queue ?? 'flex'], gameStartTimestamp: now, gameEndTimestamp: now + 1, gameDuration: 1800, participants },
     });
   }
 }

@@ -417,3 +417,47 @@ test('tirage sur liste : un des 3 choisis, et un starter en moins', () => {
   assert.equal(run.status, 'active');
   assert.equal(run.players[0].champions.length, 2);
 });
+
+function soloRun(queue, bonus = false) {
+  const run = createRun({ name: 'solo', region: 'euw1', players: [{ puuid: 'p0', riotId: 'J0#EUW' }], queue, bonus }, 0);
+  for (let s = 0; s < 3; s++) pickStarter(run, 0, spinRoulette(run, 0, ids)[0], 1000);
+  return run;
+}
+
+/** Une partie vue par Riot : le joueur de la run et 4 inconnus dans son équipe. */
+const soloDto = (run, queueId, kills = 0) => ({
+  metadata: { matchId: `solo${queueId}` },
+  info: {
+    queueId, gameStartTimestamp: 2000, gameEndTimestamp: 3000, gameDuration: 1800,
+    participants: ['p0', 'a', 'b', 'c', 'd'].map((puuid, i) => ({
+      puuid, teamId: 100, win: true, teamPosition: '',
+      championId: i ? 999 : aliveChampions(run.players[0])[0].id,
+      kills: i ? 5 : kills, assists: i ? 5 : kills, deaths: 3, totalDamageDealtToChampions: i ? 10000 : kills * 2000,
+    })),
+  },
+});
+
+test('solo : démarre à un seul joueur, qui ne compte que sa file', () => {
+  for (const [queue, queueId, other] of [['ranked', 420, 400], ['draft', 400, 420]]) {
+    const run = soloRun(queue);
+    assert.equal(run.status, 'active');
+    assert.equal(readMatch(run, soloDto(run, queueId)).kind, 'team');
+    assert.equal(readMatch(run, soloDto(run, other)).kind, 'skip');
+    assert.equal(readMatch(run, soloDto(run, 440)).kind, 'skip');
+  }
+  assert.throws(() => createRun({ name: 'x', region: 'euw1', players: [{ puuid: 'p0', riotId: 'J0#EUW' }] }, 0), /5 comptes/);
+});
+
+test('solo : le bonus compare le joueur à ses coéquipiers', async () => {
+  // 30 s'il est le meilleur, 15 s'il est le moins bon, 20 sans bonus.
+  for (const [bonus, kills, expected] of [[true, 20, 30], [true, 0, 15], [false, 20, 20]]) {
+    const run = soloRun('ranked', bonus);
+    const dto = soloDto(run, 420, kills);
+    let asked;
+    const riot = { getMatchIds: async (_r, _p, _s, queueId) => { asked = queueId; return [dto.metadata.matchId]; }, getMatch: async () => dto };
+    await syncRun(run, riot, () => 4000);
+    assert.equal(asked, 420);
+    assert.equal(run.wins, 1);
+    assert.equal(run.players[0].wallet, expected);
+  }
+});

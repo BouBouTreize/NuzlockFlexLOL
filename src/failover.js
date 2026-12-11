@@ -78,10 +78,10 @@ export class FailoverRiot {
     );
   }
 
-  getMatchIds(region, puuid, sinceMs) {
+  getMatchIds(region, puuid, sinceMs, queueId) {
     return this.#try(
-      () => this.#primary.getMatchIds(region, puuid, sinceMs),
-      async () => this.#backup.getMatchIds(region, await this.#translate(region, puuid), sinceMs),
+      () => this.#primary.getMatchIds(region, puuid, sinceMs, queueId),
+      async () => this.#backup.getMatchIds(region, await this.#translate(region, puuid), sinceMs, queueId),
     );
   }
 

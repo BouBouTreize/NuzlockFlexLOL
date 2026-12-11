@@ -1,5 +1,6 @@
 // Client de l'API Riot, avec limitation de débit pour les clés dev / personnelles.
-export const FLEX_QUEUE_ID = 440;
+/** Files de jeu au sens de match-v5 : Flex classée, solo/duo classée, draft normale. */
+export const QUEUE_IDS = { flex: 440, ranked: 420, draft: 400 };
 
 export const REGIONS = {
   euw1: { label: 'EUW', account: 'europe', match: 'europe' },
@@ -83,11 +84,11 @@ export class RiotClient {
     return entries.find((e) => e.queueType === 'RANKED_FLEX_SR') ?? null;
   }
 
-  getMatchIds(region, puuid, sinceMs) {
+  getMatchIds(region, puuid, sinceMs, queueId = QUEUE_IDS.flex) {
     const start = Math.floor(sinceMs / 1000);
     return this.#get(
       REGIONS[region].match,
-      `/lol/match/v5/matches/by-puuid/${puuid}/ids?queue=${FLEX_QUEUE_ID}&startTime=${start}&count=100`,
+      `/lol/match/v5/matches/by-puuid/${puuid}/ids?queue=${queueId}&startTime=${start}&count=100`,
     );
   }
 

@@ -1,5 +1,5 @@
 import { useApp } from '../context.js';
-import { boxName, REGION_NAMES, ROLE_NAMES } from '../utils.js';
+import { boxName, QUEUE_GAMES, REGION_NAMES, ROLE_NAMES } from '../utils.js';
 
 const LABELS = { win: 'Victoire', loss: 'Défaite', invalid: 'Victoire annulée' };
 const RANKS = { best: '★ Meilleur', worst: '▼ Moins bon' };
@@ -24,7 +24,7 @@ function Line({ p }) {
 }
 
 export default function History({ run }) {
-  if (!run.history.length) return <p className="muted">Aucune partie pour le moment. Lancez une Flex à 5 !</p>;
+  if (!run.history.length) return <p className="muted">Aucune partie pour le moment. {run.players.length === 1 ? 'Lance' : 'Lancez'} {QUEUE_GAMES[run.settings.queue]} !</p>;
   return (
     <ul className="history">
       {run.history.map((h) => (

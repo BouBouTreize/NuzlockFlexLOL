@@ -9,7 +9,7 @@ import { AuthError, closeSession, findSession, limiter, login, openSession, regi
 import { loadChampions } from './src/champions.js';
 import { DemoRiot } from './src/demo.js';
 import { FailoverRiot } from './src/failover.js';
-import { abandonRun, accountsOf, buyChampion, buyRegionBox, championPool, chooseRole, createRun, drawFromWishlist, isRoleLocked, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, replacePlayer, spinRoulette, ROLES, setAlternates, startersOf } from './src/game.js';
+import { abandonRun, accountsOf, buyChampion, buyRegionBox, championPool, chooseRole, createRun, drawFromWishlist, isRoleLocked, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, replacePlayer, spinRoulette, QUEUE_SIZES, ROLES, setAlternates, startersOf } from './src/game.js';
 import { REGIONS, RiotClient, RiotError } from './src/riot.js';
 import { ConflictError, Db, MAX_RIOT_ACCOUNTS } from './src/store.js';
 import { syncRun } from './src/sync.js';
@@ -160,8 +160,11 @@ async function replaceTeammate(id, input, user, ownSeat) {
 async function newRun(input, user) {
   const main = user.riots.find((r) => r.riotId === input.account) ?? user.riots[0];
   const { region } = main;
-  if (!Array.isArray(input.teammates) || input.teammates.length !== 4) throw new GameError('Il faut exactement 4 équipiers.');
-  const ids = input.teammates.map(parseRiotId);
+  const queue = ['ranked', 'draft'].includes(input.queue) ? input.queue : 'flex';
+  const mates = QUEUE_SIZES[queue] - 1;
+  const teammates = mates ? input.teammates : [];
+  if (!Array.isArray(teammates) || teammates.length !== mates) throw new GameError('Il faut exactement 4 équipiers.');
+  const ids = teammates.map(parseRiotId);
   const players = [{ puuid: main.puuid, riotId: main.riotId }];
   for (const [gameName, tagLine] of ids) {
     const account = await riot.getAccount(region, gameName, tagLine);
@@ -174,6 +177,7 @@ async function newRun(input, user) {
     winsPerArena: clamp(input.winsPerArena, 1, 5, 1),
     mode: ['role', 'hard'].includes(input.mode) ? input.mode : 'easy',
     bonus: input.bonus === true,
+    queue,
   });
   run.ownerId = user.id;
 
@@ -306,6 +310,7 @@ async function api(req, res, path) {
         id: r.id, name: r.name, status: r.status, wins: r.wins, losses: r.losses, createdAt: r.createdAt,
         stage: r.stages[currentStageIndex(r)]?.name ?? null,
         creator: r.ownerId === user.id,
+        queue: r.settings.queue,
         players: r.players.map((p) => p.riotId),
       })));
     }
@@ -320,7 +325,7 @@ async function api(req, res, path) {
 
   const [, id, action] = /^\/api\/runs\/([\w-]+)(?:\/(\w+))?$/.exec(path) ?? [];
   let entry = id ? await db.getRun(id) : null;
-  // Une run n'existe que pour ses cinq joueurs.
+  // Une run n'existe que pour ses joueurs.
   const seat = entry ? seatOf(entry.run, user) : -1;
   if (seat === -1) return send(res, 404, { error: 'Run introuvable, ou tu n’en fais pas partie.' });
 

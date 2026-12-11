@@ -1,6 +1,6 @@
 import { useApp } from '../context.js';
 import { useResource } from '../hooks.js';
-import { plural, STATUS } from '../utils.js';
+import { plural, QUEUE_NAMES, STATUS } from '../utils.js';
 import LoadState from './LoadState.jsx';
 
 function RunCard({ r }) {
@@ -9,6 +9,7 @@ function RunCard({ r }) {
       <span className="runhead"><b>{r.name}</b><span className={`status ${r.status}`}>{STATUS[r.status]}</span></span>
       <span className="score"><b className="ok">{plural(r.wins, 'victoire')}</b><b className="warn">{plural(r.losses, 'défaite')}</b></span>
       <span>{r.status === 'active' && r.stage ? `Prochaine étape : ${r.stage}` : `Lancée le ${new Date(r.createdAt).toLocaleDateString('fr-FR')}`}{r.creator && ' (par toi)'}</span>
+      <span>{QUEUE_NAMES[r.queue]}</span>
       <span className="chips">{r.players.map((p, i) => <span key={i} className={`s${i}`}>{p.split('#')[0]}</span>)}</span>
     </a></li>
   );
