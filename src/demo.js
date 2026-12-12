@@ -35,7 +35,7 @@ export class DemoRiot {
       const account = linked[randomInt(linked.length)];
       participants.push({ ...randomStats(), puuid: account.puuid, teamId: 100, championId: champion, teamPosition: run.roles?.list[participants.length] ?? '', win, gameEndedInEarlySurrender: false });
     }
-    // En solo, 4 inconnus complètent l'équipe.
+    // En solo et en duo, des inconnus complètent l'équipe.
     while (participants.length < 5) {
       participants.push({ ...randomStats(), puuid: `demo-mate-${participants.length}`, teamId: 100, championId: 1, teamPosition: '', win, gameEndedInEarlySurrender: false });
     }

@@ -2,8 +2,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 
 export const TEAM_SIZE = 5;
-/** Joueurs par type de run : l'équipe en Flex, ou un joueur seul en classée solo ou en draft normale. */
-export const QUEUE_SIZES = { flex: TEAM_SIZE, ranked: 1, draft: 1 };
+/** Joueurs possibles selon la file : l'équipe en Flex, seul ou à deux en classée solo/duo et en draft normale. */
+export const QUEUE_SIZES = { flex: [TEAM_SIZE], ranked: [1, 2], draft: [1, 2] };
 export const STARTERS = 3;
 /** Nombre de champions à désigner pour le tirage « sur liste ». */
 export const WISH_SIZE = 3;
@@ -55,10 +55,12 @@ export function buildStages(winsPerArena, rng = randomInt) {
 }
 
 export function createRun({ name, region, players, winsPerArena = 1, mode = 'easy', bonus = false, queue = 'flex' }, now = Date.now()) {
-  const size = QUEUE_SIZES[queue];
-  if (!size) throw new GameError('Type de run inconnu.');
-  if (players.length !== size) throw new GameError(size === 1 ? 'Une run solo se joue seul.' : 'Il faut exactement 5 comptes Riot.');
-  if (new Set(players.map((p) => p.puuid)).size !== size) {
+  const sizes = QUEUE_SIZES[queue];
+  if (!sizes) throw new GameError('Type de run inconnu.');
+  if (!sizes.includes(players.length)) {
+    throw new GameError(queue === 'flex' ? 'Il faut exactement 5 comptes Riot.' : 'Une run solo ou duo se joue à un ou deux.');
+  }
+  if (new Set(players.map((p) => p.puuid)).size !== players.length) {
     throw new GameError('Le même compte est présent plusieurs fois.');
   }
   return {
@@ -318,7 +320,7 @@ export function currentStageIndex(run) {
  * Applique le résultat d'une partie jouée par tous les joueurs de la run.
  * match = { id, start, end, win, picks: [championId dans l'ordre des joueurs], positions: [poste joué] }
  * match.scores : une note par joueur, seulement avec le bonus de performance.
- * match.mateScores : en solo, les notes des coéquipiers de la partie, auxquels le joueur est comparé.
+ * match.mateScores : en solo et en duo, les notes des autres coéquipiers de la partie, auxquels les joueurs sont comparés.
  */
 export function applyMatch(run, match, now = Date.now()) {
   if (run.status !== 'active') return null;

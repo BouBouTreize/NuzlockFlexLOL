@@ -23,9 +23,9 @@ export function readMatch(run, dto) {
   if (remake) return { ...base, kind: 'skip' };
   const fullTeam = involved.length === run.players.length && new Set(found.map((p) => p.teamId)).size === 1;
   if (!fullTeam) return { ...base, kind: 'partial' };
-  // En solo, les 4 autres de l'équipe servent de point de comparaison au bonus de performance.
-  const mates = run.players.length > 1 ? [] : info.participants
-    .filter((p) => p.teamId === found[0].teamId && p.puuid !== found[0].puuid)
+  // En solo et en duo, le reste de l'équipe sert de point de comparaison au bonus de performance.
+  const mates = info.participants
+    .filter((p) => p.teamId === found[0].teamId && !found.includes(p))
     .map((p) => p.puuid);
   return { ...base, kind: 'team', win: found[0].win, picks: found.map((p) => p.championId), positions: found.map((p) => p.teamPosition), mates };
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../context.js';
 import LoadState from '../pages/LoadState.jsx';
-import { MODE_NAMES, plural, QUEUE_NAMES, STATUS } from '../utils.js';
+import { MODE_NAMES, plural, runType, STATUS } from '../utils.js';
 import History from './History.jsx';
 import { DraftCard, PlayerCard } from './Players.jsx';
 import RunDialog from './RunDialog.jsx';
@@ -27,7 +27,7 @@ export default function Run({ id }) {
     <>
       <section className="head">
         <div><h1>{run.name}</h1>
-          <p className="score"><span className={`status ${run.status}`}>{STATUS[run.status]}</span><span className="status">{QUEUE_NAMES[run.settings.queue]}</span><span className="status">{MODE_NAMES[run.settings.mode]}</span>{run.settings.bonus && <span className="status">Bonus de performance</span>}<b className="ok">{plural(run.wins, 'victoire')}</b><b className="warn">{plural(run.losses, 'défaite')}</b></p></div>
+          <p className="score"><span className={`status ${run.status}`}>{STATUS[run.status]}</span><span className="status">{runType(run.settings.queue, run.players.length)}</span><span className="status">{MODE_NAMES[run.settings.mode]}</span>{run.settings.bonus && <span className="status">Bonus de performance</span>}<b className="ok">{plural(run.wins, 'victoire')}</b><b className="warn">{plural(run.losses, 'défaite')}</b></p></div>
         <div className="actions">
           {live && <>
             <span className="live"><i className={`dot ${run.sync?.error ? 'off' : ''}`}></i> Suivi en direct, vérifié à {checked}</span>
@@ -48,10 +48,10 @@ export default function Run({ id }) {
       {run.status === 'lost' && <p className="banner error">Game over. {solo ? 'Tu n’as plus de champion.' : 'Un dresseur n’a plus de champion.'}</p>}
       {draft ? <>
         <h2>Choix des starters</h2>
-        <div className={`players ${solo ? 'solo' : ''}`}>{run.players.map((p, i) => <DraftCard key={i} run={run} p={p} i={i} busy={busy} act={act} setModal={setModal} />)}</div>
+        <div className={`players ${run.players.length < 5 ? 'few' : ''}`}>{run.players.map((p, i) => <DraftCard key={i} run={run} p={p} i={i} busy={busy} act={act} setModal={setModal} />)}</div>
       </> : <>
         <Stages run={run} />
-        <div className={`players ${solo ? 'solo' : ''}`}>{run.players.map((p, i) => <PlayerCard key={i} run={run} p={p} i={i} busy={busy} act={act} setModal={setModal} />)}</div>
+        <div className={`players ${run.players.length < 5 ? 'few' : ''}`}>{run.players.map((p, i) => <PlayerCard key={i} run={run} p={p} i={i} busy={busy} act={act} setModal={setModal} />)}</div>
         <section className="frame"><h2>Journal de combat</h2><History run={run} /></section>
       </>}
       <RunDialog run={run} modal={modal} setModal={setModal} busy={busy} act={act} />

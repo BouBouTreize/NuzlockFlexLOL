@@ -161,9 +161,10 @@ async function newRun(input, user) {
   const main = user.riots.find((r) => r.riotId === input.account) ?? user.riots[0];
   const { region } = main;
   const queue = ['ranked', 'draft'].includes(input.queue) ? input.queue : 'flex';
-  const mates = QUEUE_SIZES[queue] - 1;
-  const teammates = mates ? input.teammates : [];
-  if (!Array.isArray(teammates) || teammates.length !== mates) throw new GameError('Il faut exactement 4 équipiers.');
+  const teammates = input.teammates ?? [];
+  if (!Array.isArray(teammates) || !QUEUE_SIZES[queue].includes(teammates.length + 1)) {
+    throw new GameError(queue === 'flex' ? 'Il faut exactement 4 équipiers.' : 'En duo, il faut un seul équipier.');
+  }
   const ids = teammates.map(parseRiotId);
   const players = [{ puuid: main.puuid, riotId: main.riotId }];
   for (const [gameName, tagLine] of ids) {

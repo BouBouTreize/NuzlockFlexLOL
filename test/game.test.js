@@ -461,3 +461,23 @@ test('solo : le bonus compare le joueur à ses coéquipiers', async () => {
     assert.equal(run.players[0].wallet, expected);
   }
 });
+
+test('duo : les deux doivent jouer ensemble, et sont comparés à toute l’équipe', async () => {
+  const players = [0, 1].map((i) => ({ puuid: `p${i}`, riotId: `J${i}#EUW` }));
+  const run = createRun({ name: 'duo', region: 'euw1', players, queue: 'draft', bonus: true }, 0);
+  for (let i = 0; i < 2; i++) for (let s = 0; s < 3; s++) pickStarter(run, i, spinRoulette(run, i, ids)[0], 1000);
+  assert.equal(run.status, 'active');
+
+  const dto = soloDto(run, 400, 20);
+  Object.assign(dto.info.participants[1], { puuid: 'p1', championId: aliveChampions(run.players[1])[0].id, kills: 0, assists: 0, totalDamageDealtToChampions: 0 });
+  assert.equal(readMatch(run, dto).kind, 'team');
+  // Sans le partenaire, la partie ne compte pas.
+  const alone = structuredClone(dto);
+  alone.info.participants[1].puuid = 'inconnu';
+  assert.equal(readMatch(run, alone).kind, 'partial');
+
+  const riot = { getMatchIds: async () => [dto.metadata.matchId], getMatch: async () => dto };
+  await syncRun(run, riot, () => 4000);
+  assert.deepEqual(run.players.map((p) => p.wallet), [30, 15]);
+  assert.throws(() => createRun({ name: 'x', region: 'euw1', players, queue: 'flex' }, 0), /5 comptes/);
+});

@@ -6,9 +6,12 @@ import { usePending } from '../hooks.js';
 export default function Home() {
   const { user, toast } = useApp();
   const [pending, run] = usePending(toast);
-  const [queue, setQueue] = useState('flex');
-  const solo = queue !== 'flex';
-  const choice = (value) => ({ type: 'radio', name: 'queue', value, checked: queue === value, onChange: () => setQueue(value) });
+  const [format, setFormat] = useState('team');
+  const [game, setGame] = useState('ranked');
+  const solo = format === 'solo';
+  const duo = format === 'duo';
+  const queue = format === 'team' ? 'flex' : game;
+  const radio = (name, value, current, set) => ({ type: 'radio', name, value, checked: current === value, onChange: () => set(value) });
   const submit = (e) => {
     e.preventDefault();
     const form = new FormData(e.target);
@@ -29,18 +32,22 @@ export default function Home() {
     <div className="setup">
       <section className="frame">
         <h1>Lancer une run</h1>
-        <p>{solo ? 'Un Nuzlocke rien que pour toi, suivi sur tes propres parties.' : 'Chaque équipier crée son compte et associe le Riot ID que tu inscris ici pour jouer sa place.'}</p>
+        <p>{solo ? 'Un Nuzlocke rien que pour toi, suivi sur tes propres parties.' : duo ? 'Ton partenaire crée son compte et associe le Riot ID que tu inscris ici pour jouer sa place.' : 'Chaque équipier crée son compte et associe le Riot ID que tu inscris ici pour jouer sa place.'}</p>
         <form onSubmit={submit}>
           <label>Nom de la run<input name="name" maxLength={40} placeholder="Les Dresseurs" /></label>
           <fieldset className="modes"><legend>Type de run</legend>
-            <label><input {...choice('flex')} /><span><b>Équipe</b>À cinq, en Flex classée.</span></label>
-            <label><input {...choice('ranked')} /><span><b>Solo classé</b>Seul, en classée Solo/Duo.</span></label>
-            <label><input {...choice('draft')} /><span><b>Solo draft</b>Seul, en draft normale.</span></label>
+            <label><input {...radio('format', 'team', format, setFormat)} /><span><b>Équipe</b>À cinq, en Flex classée.</span></label>
+            <label><input {...radio('format', 'duo', format, setFormat)} /><span><b>Duo</b>À deux, avec un partenaire.</span></label>
+            <label><input {...radio('format', 'solo', format, setFormat)} /><span><b>Solo</b>Rien que toi.</span></label>
           </fieldset>
-          <fieldset className="roster"><legend>{solo ? 'Ton compte' : 'L’équipe'}</legend>
+          {format !== 'team' && <fieldset className="modes"><legend>Parties</legend>
+            <label><input {...radio('game', 'ranked', game, setGame)} /><span><b>Classée</b>En classée Solo/Duo.</span></label>
+            <label><input {...radio('game', 'draft', game, setGame)} /><span><b>Draft</b>En draft normale.</span></label>
+          </fieldset>}
+          <fieldset className="roster"><legend>{solo ? 'Ton compte' : duo ? 'Le duo' : 'L’équipe'}</legend>
             <label className="seat s0"><span>Toi</span>
               <select name="account">{user.riots.map((r) => <option key={r.riotId}>{r.riotId}</option>)}</select></label>
-            {!solo && [1, 2, 3, 4].map((n) => <label key={n} className={`seat s${n}`}><span>Équipier {n}</span><input name="teammate" required placeholder="Pseudo#TAG" /></label>)}
+            {!solo && (duo ? [1] : [1, 2, 3, 4]).map((n) => <label key={n} className={`seat s${n}`}><span>{duo ? 'Partenaire' : `Équipier ${n}`}</span><input name="teammate" required placeholder="Pseudo#TAG" /></label>)}
           </fieldset>
           <fieldset className="modes"><legend>Difficulté</legend>
             <label><input type="radio" name="mode" value="role" /><span><b>Facile</b>{solo ? 'Tu choisis ton rôle et n’obtiens' : 'Chacun choisit son rôle et n’obtient'} que des champions de ce rôle.</span></label>
@@ -50,7 +57,9 @@ export default function Home() {
           <fieldset className="modes"><legend>Option</legend>
             <label><input type="checkbox" name="bonus" /><span><b>Bonus de performance</b>{solo
               ? 'Victoire : 30 LP si tu es le meilleur de ton équipe, 15 si tu es le moins bon. Défaite : 10 LP si tu es le meilleur.'
-              : 'Victoire : 30 LP au meilleur joueur, 15 au moins bon. Défaite : 10 LP au meilleur.'}</span></label>
+              : duo
+                ? 'Comparés aux 5 de l’équipe. Victoire : 30 LP pour le meilleur, 15 pour le moins bon. Défaite : 10 LP au meilleur.'
+                : 'Victoire : 30 LP au meilleur joueur, 15 au moins bon. Défaite : 10 LP au meilleur.'}</span></label>
           </fieldset>
           <div className="row">
             <label>Victoires par arène<input name="winsPerArena" type="number" min="1" max="5" defaultValue="1" /></label>
@@ -65,8 +74,10 @@ export default function Home() {
           <dt>Victoire</dt><dd>{solo ? 'Tu avances et tu gagnes 20 LP.' : 'L’équipe avance, et chacun gagne 20 LP.'}</dd>
           <dt>Bonus de performance</dt><dd>{solo
             ? 'En option : tu es comparé à tes 4 coéquipiers de la partie. Meilleur : 30 LP, moins bon : 15. En cas de défaite, 10 LP si tu es le meilleur.'
-            : 'En option : le meilleur joueur gagne 30 LP et le moins bon 15. En cas de défaite, le meilleur reçoit 10 LP.'} La note tient compte de la lane, des dégâts, des kills, des assists et des morts.</dd>
-          <dt className="bad">Défaite</dt><dd>{solo ? 'Le champion joué meurt pour de bon.' : 'Les cinq champions joués meurent pour de bon.'}</dd>
+            : duo
+              ? 'En option : vous êtes comparés aux 5 joueurs de votre équipe. Le meilleur gagne 30 LP et le moins bon 15, si c’est l’un de vous. En cas de défaite, 10 LP au meilleur.'
+              : 'En option : le meilleur joueur gagne 30 LP et le moins bon 15. En cas de défaite, le meilleur reçoit 10 LP.'} La note tient compte de la lane, des dégâts, des kills, des assists et des morts.</dd>
+          <dt className="bad">Défaite</dt><dd>{solo ? 'Le champion joué meurt pour de bon.' : duo ? 'Les deux champions joués meurent pour de bon.' : 'Les cinq champions joués meurent pour de bon.'}</dd>
           <dt>Lootbox</dt><dd>20 LP : trois champions jamais obtenus{!solo && ' par l’équipe'}, tu en gardes un.</dd>
           <dt>Arènes</dt><dd>Leur ordre est tiré au hasard à chaque run.</dd>
           <dt>Fin d’arène</dt><dd>Une lootbox gratuite{!solo && ' pour chacun'}, avec uniquement des champions de la région conquise.</dd>
@@ -80,7 +91,7 @@ export default function Home() {
           <dt className="bad">Triche</dt><dd>Avec un champion non autorisé, la victoire est annulée. En cas de défaite, il meurt quand même.</dd>
           <dt className="bad">Game over</dt><dd>{solo ? 'Sans champion vivant ni de quoi ouvrir une lootbox, la run est finie.' : 'Un joueur sans champion vivant et sans de quoi ouvrir une lootbox met fin à la run.'}</dd>
         </dl>
-        <p>{solo ? `Seules les parties jouées en ${queue === 'ranked' ? 'classée Solo/Duo' : 'draft normale'} comptent.` : 'Seules les parties Flex classées jouées à cinq comptent.'}</p>
+        <p>{format === 'team' ? 'Seules les parties Flex classées jouées à cinq comptent.' : `Seules les parties jouées ${duo ? 'à deux dans la même équipe, ' : ''}en ${game === 'ranked' ? 'classée Solo/Duo' : 'draft normale'} comptent.`}</p>
       </aside>
     </div>
   );

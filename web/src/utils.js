@@ -16,7 +16,8 @@ export const boxName = (region) => (region ? `Lootbox ${ofRegion(region)}` : 'Lo
 
 export const ROLE_NAMES = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Support' };
 
-export const QUEUE_NAMES = { flex: 'Équipe Flex', ranked: 'Solo classé', draft: 'Solo draft' };
+/** Nom du type de run, d'après sa file et son nombre de joueurs. */
+export const runType = (queue, size) => (queue === 'flex' ? 'Équipe Flex' : `${size === 1 ? 'Solo' : 'Duo'} ${queue === 'ranked' ? 'classé' : 'draft'}`);
 /** La partie à lancer, selon le type de run. */
 export const QUEUE_GAMES = { flex: 'une Flex à 5', ranked: 'une classée Solo/Duo', draft: 'une draft normale' };
 
