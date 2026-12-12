@@ -187,7 +187,10 @@ label { display: flex; flex-direction: column; gap: .25rem; font-weight: 700; fo
 .you { position: absolute; top: .5rem; right: .5rem; background: var(--gold); color: var(--ink); padding: 0 .5rem; font: 700 .9rem var(--pixel); }
 .rank, .private { margin: 0; font-size: .88rem; }
 .wallet { margin: .2rem 0 0; font: 700 2.1rem var(--pixel); }
-.wallet::before { content: ''; display: inline-block; width: 1.05rem; height: 1.05rem; margin-right: .45rem; background: var(--gold); border: 3px solid var(--line); transform: rotate(45deg); }
+.pokedollar { height: .85em; width: auto; vertical-align: -.08em; margin-right: .12em; }
+.money { white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wallet .pokedollar { color: var(--gold); }
 .wallet small { font-size: 1.1rem; }
 .team { display: flex; flex-wrap: wrap; gap: .45rem; margin: .8rem 0; }
 .champ { margin: 0; width: 61px; text-align: center; font-size: .74rem; line-height: 1.2; overflow-wrap: anywhere; }

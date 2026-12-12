@@ -57,8 +57,8 @@ test('victoire : progression et monnaie, puis lootbox', () => {
   assert.throws(() => pickFromBox(run, 0, 999));
   pickFromBox(run, 0, offer[1]);
   assert.equal(run.players[0].champions.length, 4);
-  run.players[0].wallet = 19; // une lootbox coûte 20 LP
-  assert.throws(() => openBox(run, 0, ids), /20 LP/);
+  run.players[0].wallet = 19; // une lootbox coûte 20 PokéDollars
+  assert.throws(() => openBox(run, 0, ids), /20 PokéDollars/);
 });
 
 test('trois défaites sans monnaie terminent la run', () => {
@@ -230,7 +230,7 @@ test('la run n’est pas perdue tant qu’une lootbox payée attend', () => {
   assert.equal(run.status, 'active');
 });
 
-test('fin d’arène : une lootbox gratuite par joueur, utilisée avant les LP', () => {
+test('fin d’arène : une lootbox gratuite par joueur, utilisée avant les PokéDollars', () => {
   const drafted = draftedRun();
   drafted.stages = buildStages(2);
   applyMatch(drafted, match(drafted, true, 1));
@@ -320,7 +320,7 @@ test('lootbox d’une région : 1,5 fois le prix, uniquement cette région', () 
   const regions = Object.fromEntries(all.map((id) => [id, id > 98 ? 'void' : 'ionia']));
   const player = run.players[0];
   player.wallet = 29;
-  assert.throws(() => buyRegionBox(run, 0, 'void', all, regions), /30 LP/);
+  assert.throws(() => buyRegionBox(run, 0, 'void', all, regions), /30 PokéDollars/);
   player.wallet = 200;
   assert.throws(() => buyRegionBox(run, 0, 'nulle-part', all, regions), /Plus aucun/);
   assert.equal(player.wallet, 200);

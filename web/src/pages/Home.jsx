@@ -56,10 +56,10 @@ export default function Home() {
           </fieldset>
           <fieldset className="modes"><legend>Option</legend>
             <label><input type="checkbox" name="bonus" /><span><b>Bonus de performance</b>{solo
-              ? 'Victoire : 30 LP si tu es le meilleur de ton équipe, 15 si tu es le moins bon. Défaite : 10 LP si tu es le meilleur.'
+              ? 'Victoire : 30 PokéDollars si tu es le meilleur de ton équipe, 15 si tu es le moins bon. Défaite : 10 PokéDollars si tu es le meilleur.'
               : duo
-                ? 'Comparés aux 5 de l’équipe. Victoire : 30 LP pour le meilleur, 15 pour le moins bon. Défaite : 10 LP au meilleur.'
-                : 'Victoire : 30 LP au meilleur joueur, 15 au moins bon. Défaite : 10 LP au meilleur.'}</span></label>
+                ? 'Comparés aux 5 de l’équipe. Victoire : 30 PokéDollars pour le meilleur, 15 pour le moins bon. Défaite : 10 PokéDollars au meilleur.'
+                : 'Victoire : 30 PokéDollars au meilleur joueur, 15 au moins bon. Défaite : 10 PokéDollars au meilleur.'}</span></label>
           </fieldset>
           <div className="row">
             <label>Victoires par arène<input name="winsPerArena" type="number" min="1" max="5" defaultValue="1" /></label>
@@ -71,14 +71,14 @@ export default function Home() {
         <h2>Les règles</h2>
         <dl>
           <dt>Starters</dt><dd>Trois{!solo && ' chacun'}, à la roulette. Une fois, à la place de la première ou de la deuxième, tu peux désigner trois champions et en recevoir un au hasard, mais tu n’auras que deux starters.</dd>
-          <dt>Victoire</dt><dd>{solo ? 'Tu avances et tu gagnes 20 LP.' : 'L’équipe avance, et chacun gagne 20 LP.'}</dd>
+          <dt>Victoire</dt><dd>{solo ? 'Tu avances et tu gagnes 20 PokéDollars.' : 'L’équipe avance, et chacun gagne 20 PokéDollars.'}</dd>
           <dt>Bonus de performance</dt><dd>{solo
-            ? 'En option : tu es comparé à tes 4 coéquipiers de la partie. Meilleur : 30 LP, moins bon : 15. En cas de défaite, 10 LP si tu es le meilleur.'
+            ? 'En option : tu es comparé à tes 4 coéquipiers de la partie. Meilleur : 30 PokéDollars, moins bon : 15. En cas de défaite, 10 PokéDollars si tu es le meilleur.'
             : duo
-              ? 'En option : vous êtes comparés aux 5 joueurs de votre équipe. Le meilleur gagne 30 LP et le moins bon 15, si c’est l’un de vous. En cas de défaite, 10 LP au meilleur.'
-              : 'En option : le meilleur joueur gagne 30 LP et le moins bon 15. En cas de défaite, le meilleur reçoit 10 LP.'} La note tient compte de la lane, des dégâts, des kills, des assists et des morts.</dd>
+              ? 'En option : vous êtes comparés aux 5 joueurs de votre équipe. Le meilleur gagne 30 PokéDollars et le moins bon 15, si c’est l’un de vous. En cas de défaite, 10 PokéDollars au meilleur.'
+              : 'En option : le meilleur joueur gagne 30 PokéDollars et le moins bon 15. En cas de défaite, le meilleur reçoit 10 PokéDollars.'} La note tient compte de la lane, des dégâts, des kills, des assists et des morts.</dd>
           <dt className="bad">Défaite</dt><dd>{solo ? 'Le champion joué meurt pour de bon.' : duo ? 'Les deux champions joués meurent pour de bon.' : 'Les cinq champions joués meurent pour de bon.'}</dd>
-          <dt>Lootbox</dt><dd>20 LP : trois champions jamais obtenus{!solo && ' par l’équipe'}, tu en gardes un.</dd>
+          <dt>Lootbox</dt><dd>20 PokéDollars : trois champions jamais obtenus{!solo && ' par l’équipe'}, tu en gardes un.</dd>
           <dt>Arènes</dt><dd>Leur ordre est tiré au hasard à chaque run.</dd>
           <dt>Fin d’arène</dt><dd>Une lootbox gratuite{!solo && ' pour chacun'}, avec uniquement des champions de la région conquise.</dd>
           <dt>Lootbox d’une région</dt><dd>Trois champions de la région de ton choix, pour 1,5 fois le prix d’une lootbox.</dd>

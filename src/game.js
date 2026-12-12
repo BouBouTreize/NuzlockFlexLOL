@@ -11,11 +11,11 @@ export const ROULETTE_SIZE = 5;
 export const BOX_SIZE = 3;
 export const DIRECT_FACTOR = 2.5;
 export const REGION_FACTOR = 1.5;
-/** LP gagnés par chaque joueur à chaque victoire : un montant fixe, sans rapport avec le classement Riot. */
+/** PokéDollars gagnés par chaque joueur à chaque victoire : un montant fixe, sans rapport avec le classement Riot. */
 export const WIN_POINTS = 20;
 /** Prix d'une lootbox, le même pour toutes les runs. */
 export const BOX_COST = 20;
-// Bonus de performance : multiplicateurs appliqués aux LP d'une victoire.
+// Bonus de performance : multiplicateurs appliqués aux PokéDollars d'une victoire.
 export const BEST_FACTOR = 1.5;
 export const WORST_FACTOR = 0.75;
 export const DEFEAT_BEST_FACTOR = 0.5;
@@ -242,7 +242,7 @@ function requireActive(run) {
 }
 
 function pay(player, cost) {
-  if (player.wallet < cost) throw new GameError(`Il faut ${cost} LP.`);
+  if (player.wallet < cost) throw new GameError(`Il faut ${cost} PokéDollars.`);
   player.wallet -= cost;
 }
 
@@ -406,7 +406,7 @@ export function applyMatch(run, match, now = Date.now()) {
 }
 
 /**
- * Victoire : les mêmes LP pour tous ; avec le bonus, le meilleur en gagne plus et le moins bon moins.
+ * Victoire : les mêmes PokéDollars pour tous ; avec le bonus, le meilleur en gagne plus et le moins bon moins.
  * Défaite : rien, sauf avec le bonus une compensation pour le meilleur (s'il jouait un champion autorisé).
  */
 function awardPoints(run, win, lines, { scores, mateScores = [] }) {

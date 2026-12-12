@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context.js';
+import Money from '../Money.jsx';
 import { byName, ofRegion, plural, portrait, REGION_NAMES, simplify, STARTERS, WISH_SIZE } from '../utils.js';
 
 /** Les champions que tu peux encore obtenir : jamais obtenus par l'équipe, hors ceux de ta lootbox ouverte. */
@@ -25,7 +26,7 @@ function Regions({ run, setModal }) {
     .sort(byName);
   return (
     <>
-      <h2>Lootbox d’une région pour {run.regionCost} LP</h2>
+      <h2>Lootbox d’une région pour {run.regionCost} PokéDollars</h2>
       <div className="regions">
         {regions.map((r) => (
           <button key={r.id} disabled={!r.count} onClick={() => setModal({ type: 'region', region: r.id })}>
@@ -42,7 +43,7 @@ function Region({ run, region, setModal, busy, act }) {
   const list = useUnowned(run).filter((c) => c.region === region).sort(byName);
   const me = run.players[run.you];
   const blocked = me.boxOffer ? 'Choisis d’abord un champion de ta lootbox ouverte.'
-    : me.wallet < run.regionCost ? `Il te manque ${run.regionCost - me.wallet} LP.` : null;
+    : me.wallet < run.regionCost ? `Il te manque ${run.regionCost - me.wallet} PokéDollars.` : null;
   const open = async () => {
     // Les champions à choisir apparaissent sur ta carte.
     await act('regionbox', { region });
@@ -56,7 +57,7 @@ function Region({ run, region, setModal, busy, act }) {
       {blocked && <p className="muted">{blocked}</p>}
       <div className="choice">
         <button onClick={() => setModal({ type: 'regions' })}>Retour aux régions</button>
-        <button className="primary" disabled={Boolean(blocked) || !list.length || busy === 'regionbox'} onClick={open}>Ouvrir <b className="price">{run.regionCost} LP</b></button>
+        <button className="primary" disabled={Boolean(blocked) || !list.length || busy === 'regionbox'} onClick={open}>Ouvrir <b className="price"><Money value={run.regionCost} /></b></button>
       </div>
     </>
   );
@@ -69,12 +70,12 @@ function Catalog({ run, setModal, busy, act }) {
   const query = simplify(search);
   const list = useUnowned(run).filter((c) => simplify(c.name).includes(query)).sort(byName);
   const buy = async (championId) => {
-    if (!confirm(`Acheter ${champ(championId).name} pour ${run.directCost} LP ?`)) return;
+    if (!confirm(`Acheter ${champ(championId).name} pour ${run.directCost} PokéDollars ?`)) return;
     setModal(await act('buy', { championId }) ? { type: 'reveal', championId } : null);
   };
   return (
     <>
-      <h2>Champion au choix pour {run.directCost} LP</h2>
+      <h2>Champion au choix pour {run.directCost} PokéDollars</h2>
       <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un champion" aria-label="Rechercher un champion" autoFocus />
       <div className="catalog">
         {list.map((c) => (

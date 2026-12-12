@@ -1,4 +1,5 @@
 import { useApp } from '../context.js';
+import Money from '../Money.jsx';
 import { boxName, QUEUE_GAMES, REGION_NAMES, ROLE_NAMES } from '../utils.js';
 
 const LABELS = { win: 'Victoire', loss: 'Défaite', invalid: 'Victoire annulée' };
@@ -12,7 +13,7 @@ function Line({ p }) {
     <span className={p.illegal ? 'illegal' : ''}>
       <img src={icon(p.championId)} alt={champ(p.championId).name} />
       <span>{p.riotId.split('#')[0]}
-        {Boolean(points) && <><br /><b>+{points} LP</b></>}
+        {Boolean(points) && <><br /><b>+<Money value={points} /></b></>}
         {p.rank && <><br /><b className={p.rank === 'best' ? 'ok' : 'warn'}>{RANKS[p.rank]}</b></>}
         {p.score != null && <><br /><small className="muted">Note {Math.round(p.score)}/100</small></>}
         {p.illegal && <><br />non autorisé</>}

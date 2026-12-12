@@ -68,15 +68,15 @@ Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ou
 - Difficulté au choix à la création. **Facile** : avant sa draft, chacun choisit un rôle différent et n’obtient que des champions de ce rôle (liste dans `src/roles.json`) ; le rôle joué en partie n’est pas contrôlé. **Normal** : tous les champions, chacun joue le rôle qu’il veut. **Difficile** : un rôle (Top, Jungle, Mid, ADC, Support) est tiré au hasard pour chaque joueur, puis retiré après chaque partie jouée à 5. Avec un mauvais rôle, ou si la partie est lancée avant le tirage, la victoire est annulée. Le rôle joué est celui que Riot détecte.
 - En équipe, seules les parties Flex classées jouées par les 5 dans la même équipe comptent. Les remakes sont ignorés.
 - En solo et en duo, le type de partie est choisi à la création : classée Solo/Duo ou draft normale. Seules les parties de cette file comptent, et en duo les deux joueurs doivent être dans la même équipe. Les règles sont les mêmes ; avec le bonus de performance, chacun est comparé aux 5 joueurs de son équipe.
-- Victoire : chaque joueur gagne 20 LP, la monnaie du jeu. C’est un montant fixe : le classement Riot n’est pas consulté.
-- **Bonus de performance** (case à cocher à la création) : victoire, 30 LP au meilleur joueur et 15 au moins bon ; défaite, 10 LP au meilleur s’il jouait un champion autorisé. La note (`src/performance.js`) est la moyenne de la partie découpée en tranches de 5 minutes : phase de lane (jusqu’à 15 min), dégâts, participation aux kills, kills, assists, moins une pénalité pour les morts.
+- Victoire : chaque joueur gagne 20 PokéDollars, la monnaie du jeu. C’est un montant fixe : le classement Riot n’est pas consulté.
+- **Bonus de performance** (case à cocher à la création) : victoire, 30 PokéDollars au meilleur joueur et 15 au moins bon ; défaite, 10 PokéDollars au meilleur s’il jouait un champion autorisé. La note (`src/performance.js`) est la moyenne de la partie découpée en tranches de 5 minutes : phase de lane (jusqu’à 15 min), dégâts, participation aux kills, kills, assists, moins une pénalité pour les morts.
 - Défaite : les champions joués meurent.
-- Lootbox (20 LP) : 3 champions aléatoires que l’équipe n’a jamais eus, le joueur en garde un.
+- Lootbox (20 PokéDollars) : 3 champions aléatoires que l’équipe n’a jamais eus, le joueur en garde un.
 - Fin d’arène : chaque joueur reçoit une lootbox gratuite contenant uniquement des champions de la région de l’arène (pas pour les matchs de la Ligue). S’il n’en reste aucun, elle s’ouvre à tous les champions. Ces lootbox ne réservent pas leurs champions : le premier qui choisit l’emporte. Les régions sont dans `src/regions.json`.
-- Lootbox d’une région : 3 champions de la région choisie, pour 1,5 fois le prix d’une lootbox (30 LP). Comme celles d’arène, elle ne réserve pas ses champions. Les champions absents de `src/regions.json` forment la région Runeterra.
-- Champion au choix : n’importe quel champion jamais obtenu, pour 2,5 fois le prix d’une lootbox (50 LP).
+- Lootbox d’une région : 3 champions de la région choisie, pour 1,5 fois le prix d’une lootbox (30 PokéDollars). Comme celles d’arène, elle ne réserve pas ses champions. Les champions absents de `src/regions.json` forment la région Runeterra.
+- Champion au choix : n’importe quel champion jamais obtenu, pour 2,5 fois le prix d’une lootbox (50 PokéDollars).
 - Champion non autorisé : la victoire est annulée ; en cas de défaite, le champion joué meurt quand même (il ne pourra plus être obtenu).
-- La run est perdue si un joueur n’a plus de champion vivant ni assez de LP pour une lootbox.
+- La run est perdue si un joueur n’a plus de champion vivant ni assez de PokéDollars pour une lootbox.
 
 ## Clé de secours
 
