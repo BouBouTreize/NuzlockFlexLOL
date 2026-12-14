@@ -9,7 +9,7 @@ import { AuthError, closeSession, findSession, limiter, login, openSession, regi
 import { loadChampions } from './src/champions.js';
 import { DemoRiot } from './src/demo.js';
 import { FailoverRiot } from './src/failover.js';
-import { abandonRun, accountsOf, buyChampion, buyRegionBox, championPool, chooseRole, createRun, drawFromWishlist, isRoleLocked, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, replacePlayer, spinRoulette, QUEUE_SIZES, ROLES, setAlternates, startersOf } from './src/game.js';
+import { abandonRun, accountsOf, buyChampion, buyRegionBox, championPool, chooseRole, confirmShop, createRun, drawFromWishlist, isRoleLocked, currentStageIndex, GameError, openBox, pickFromBox, pickStarter, replacePlayer, spinRoulette, QUEUE_SIZES, ROLES, setAlternates, startersOf } from './src/game.js';
 import { REGIONS, RiotClient, RiotError } from './src/riot.js';
 import { ConflictError, Db, MAX_RIOT_ACCOUNTS } from './src/store.js';
 import { syncRun } from './src/sync.js';
@@ -354,7 +354,7 @@ async function api(req, res, path) {
     await replaceTeammate(id, input, user, seat);
   } else {
     const change = actions[action];
-    if (!change || (action === 'autodraft' && !DEMO)) return send(res, 404, { error: 'Introuvable.' });
+    if (!change || (['autodraft', 'autoconfirm'].includes(action) && !DEMO)) return send(res, 404, { error: 'Introuvable.' });
     if (action === 'abandon' && !canManage(entry.run, user)) return send(res, 403, { error: 'Seul le créateur peut abandonner la run.' });
     result = await db.updateRun(id, (run) => change(run, seat, input));
   }
@@ -383,8 +383,23 @@ const actions = {
     buyChampion(run, seat, input.championId, pool(run, seat));
     return {};
   },
+  confirm(run, seat) {
+    confirmShop(run, seat);
+    return {};
+  },
   abandon(run) {
     abandonRun(run);
+    return {};
+  },
+  // Pour essayer seul : les équipiers ouvrent leurs lootbox offertes et confirment.
+  autoconfirm(run, seat) {
+    run.players.forEach((p, i) => {
+      if (i === seat || p.ready) return;
+      while (p.boxOffer || p.freeBoxes.length) {
+        pickFromBox(run, i, openBox(run, i, pool(run, i), championRegions)[0]);
+      }
+      confirmShop(run, i);
+    });
     return {};
   },
   // Pour essayer seul : les starters des équipiers sont tirés automatiquement.

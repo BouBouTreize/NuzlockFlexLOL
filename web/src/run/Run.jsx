@@ -33,10 +33,11 @@ export default function Run({ id }) {
             <span className="live"><i className={`dot ${run.sync?.error ? 'off' : ''}`}></i> Suivi en direct, vérifié à {checked}</span>
             {button('refresh', 'Vérifier maintenant')}
           </>}
-          {live && config.demo && <>
+          {live && !run.shopping && config.demo && <>
             {button('simulate', 'Simuler une victoire', { data: { win: true }, key: 'win' })}
             {button('simulate', 'Simuler une défaite', { data: { win: false }, key: 'loss' })}
           </>}
+          {run.shopping && !solo && config.demo && button('autoconfirm', 'Confirmer les équipiers (démo)')}
           {draft && !solo && config.demo && button('autodraft', 'Drafter les équipiers (démo)')}
           {run.canManage && (live || draft) && <button className="danger" disabled={busy === 'abandon'} onClick={abandon}>Abandonner</button>}
         </div>
@@ -44,6 +45,9 @@ export default function Run({ id }) {
       {live && run.sync?.backup && <p className="banner">La clé Riot principale ne répond pas : le suivi passe par la clé de secours.</p>}
       {run.sync?.error && <p className="banner error">{run.sync.error}</p>}
       {live && run.roles && <p className="banner">Mode difficile : après chaque partie, {solo ? 'attends ton nouveau rôle' : 'attendez les nouveaux rôles'} avant de relancer.</p>}
+      {run.shopping && <p className="banner">{solo
+        ? 'Huit badges ! Dernière boutique avant le Conseil des 4 : dépense tes PokéDollars puis confirme. Aucune partie ne compte avant.'
+        : 'Huit badges ! Dernière boutique avant le Conseil des 4 : dépensez vos PokéDollars puis confirmez. Aucune partie ne compte tant que tout le monde n’a pas confirmé.'}</p>}
       {run.status === 'won' && <p className="banner victory">{solo ? 'Tu as conquis la Ligue !' : 'Vous êtes les Maîtres de la Ligue !'}</p>}
       {run.status === 'lost' && <p className="banner error">Game over. {solo ? 'Tu n’as plus de champion.' : 'Un dresseur n’a plus de champion.'}</p>}
       {draft ? <>

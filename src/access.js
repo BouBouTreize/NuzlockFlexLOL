@@ -1,5 +1,5 @@
 // Qui voit quoi : chaque joueur d'une run n'agit que sur sa propre place.
-import { accountsOf, currentStageIndex, directCost, regionCost } from './game.js';
+import { accountsOf, currentStageIndex, directCost, isShopping, regionCost } from './game.js';
 
 /** Place de l'utilisateur dans la run (par l'un de ses comptes Riot), ou -1. */
 export function seatOf(run, user) {
@@ -19,6 +19,7 @@ export function viewFor(run, user, isRegistered, sync = null) {
   return {
     ...rest,
     stageIndex: currentStageIndex(run),
+    shopping: isShopping(run),
     directCost: directCost(run),
     regionCost: regionCost(run),
     you: seat,

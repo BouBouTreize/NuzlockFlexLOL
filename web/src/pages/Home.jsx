@@ -81,6 +81,8 @@ export default function Home() {
           <dt>Lootbox</dt><dd>20 PokéDollars : trois champions jamais obtenus{!solo && ' par l’équipe'}, tu en gardes un.</dd>
           <dt>Arènes et Conseil</dt><dd>À chaque run, 12 régions sont mélangées : 8 deviennent des arènes et les 4 autres forment le Conseil des 4.</dd>
           <dt>Fin d’arène</dt><dd>Une lootbox gratuite{!solo && ' pour chacun'}, avec uniquement des champions de la région conquise.</dd>
+          <dt>Dernière boutique</dt><dd>Au 8e badge, {solo ? 'tu dépenses tes PokéDollars restants puis tu confirmes' : 'chacun dépense ses PokéDollars restants puis confirme'}. La boutique ferme ensuite pour de bon, et aucune partie ne compte avant.</dd>
+          <dt>La Ligue</dt><dd>Une seule victoire pour chaque membre du Conseil des 4 et pour le Maître, quels que soient les réglages.</dd>
           <dt>Lootbox d’une région</dt><dd>Trois champions de la région de ton choix, pour 1,5 fois le prix d’une lootbox.</dd>
           <dt>Champion au choix</dt><dd>Celui que tu veux, pour 2,5 fois le prix d’une lootbox.</dd>
           {!solo && <><dt>Remplacement</dt><dd>Le créateur de la run peut remplacer un équipier. Le nouveau hérite de ses champions et de sa bourse.</dd></>}

@@ -76,6 +76,7 @@ export function createRun({ name, region, players, winsPerArena = 1, mode = 'eas
     settings: { winsPerArena, boxCost: BOX_COST, mode, bonus, queue },
     roles: null, // mode difficile : { list: un poste par joueur, at: date du tirage }
     stages: buildStages(winsPerArena),
+    leagueAt: null, // le Conseil des 4 commence quand chacun a confirmé ses derniers achats
     wins: 0,
     losses: 0,
     players: players.map((p) => ({
@@ -88,6 +89,7 @@ export function createRun({ name, region, players, winsPerArena = 1, mode = 'eas
       boxOffer: null,
       boxRegion: null,
       freeBoxes: [], // une entrée par lootbox offerte : sa région, ou null
+      ready: false, // a confirmé ses derniers achats avant le Conseil des 4
     })),
     history: [],
     processed: [],
@@ -145,7 +147,8 @@ export function replacePlayer(run, index, { puuid, riotId }, now = Date.now()) {
   if (taken) throw new GameError(`${riotId} est déjà dans l’équipe.`);
   const retired = accountsOf(player).filter((a) => a.puuid !== puuid)
     .map((a) => ({ puuid: a.puuid, riotId: a.riotId, since: a.since, until: a.until ?? now }));
-  Object.assign(player, { puuid, riotId, since: now, alts: retired });
+  // Le remplaçant fait ses propres achats avant le Conseil.
+  Object.assign(player, { puuid, riotId, since: now, alts: retired, ready: false });
 }
 
 export const aliveChampions = (player) => player.champions.filter((c) => !c.diedAt);
@@ -242,6 +245,30 @@ function requireActive(run) {
   if (run.status !== 'active') throw new GameError('La run n’est pas en cours.');
 }
 
+/** Les 8 badges sont gagnés : on est au Conseil des 4 ou face au Maître. */
+export const isLeague = (run) => run.stages[currentStageIndex(run)]?.type === 'league';
+
+/** La dernière boutique : entre le 8e badge et la confirmation de tous les joueurs. */
+export const isShopping = (run) => run.status === 'active' && !run.leagueAt && isLeague(run);
+
+/** Pendant la dernière boutique on achète tant qu'on n'a pas confirmé ; ensuite elle ferme pour de bon. */
+function requireShop(run, player) {
+  requireActive(run);
+  if (!isLeague(run)) return;
+  if (run.leagueAt) throw new GameError('La boutique est fermée depuis le début du Conseil des 4.');
+  if (player.ready) throw new GameError('Tu as déjà confirmé tes achats.');
+}
+
+/** Un joueur a fini ses achats ; quand tous ont confirmé, le Conseil des 4 commence. */
+export function confirmShop(run, index, now = Date.now()) {
+  if (!isShopping(run)) throw new GameError('Il n’y a rien à confirmer.');
+  const player = getPlayer(run, index);
+  if (player.boxOffer || player.freeBoxes.length) throw new GameError('Ouvre d’abord toutes tes lootbox.');
+  if (!aliveChampions(player).length) throw new GameError('Il te faut au moins un champion vivant.');
+  player.ready = true;
+  if (run.players.every((p) => p.ready)) run.leagueAt = now;
+}
+
 function pay(player, cost) {
   if (player.wallet < cost) throw new GameError(`Il faut ${cost} PokéDollars.`);
   player.wallet -= cost;
@@ -261,6 +288,7 @@ export function openBox(run, index, allIds, regions = {}, rng = randomInt) {
   requireActive(run);
   const player = getPlayer(run, index);
   if (player.boxOffer) return player.boxOffer;
+  requireShop(run, player);
   const free = player.freeBoxes.length > 0;
   const wanted = free ? player.freeBoxes[0] : null;
   const all = availableChampions(run, allIds);
@@ -277,8 +305,8 @@ export function openBox(run, index, allIds, regions = {}, rng = randomInt) {
 
 /** Lootbox d'une région au choix, 1,5 fois le prix. Comme celles d'arène, elle ne réserve pas ses champions. */
 export function buyRegionBox(run, index, region, allIds, regions, rng = randomInt) {
-  requireActive(run);
   const player = getPlayer(run, index);
+  requireShop(run, player);
   if (player.boxOffer) throw new GameError('Choisis d’abord un champion de ta lootbox ouverte.');
   const local = availableChampions(run, allIds).filter((id) => region && regions[id] === region);
   if (!local.length) throw new GameError('Plus aucun champion disponible dans cette région.');
@@ -300,8 +328,8 @@ export function pickFromBox(run, index, championId, now = Date.now()) {
 
 /** Achat d'un champion précis, 2,5 fois le prix d'une lootbox. */
 export function buyChampion(run, index, championId, allIds, now = Date.now()) {
-  requireActive(run);
   const player = getPlayer(run, index);
+  requireShop(run, player);
   if (!availableChampions(run, allIds).includes(championId)) throw new GameError('Ce champion n’est pas disponible.');
   pay(player, directCost(run));
   obtain(player, championId, 'direct', now);
@@ -325,6 +353,8 @@ export function currentStageIndex(run) {
  */
 export function applyMatch(run, match, now = Date.now()) {
   if (run.status !== 'active') return null;
+  // Au Conseil, rien ne compte avant la fin de la dernière boutique : ni victoire, ni défaite.
+  if (isLeague(run) && !(match.start >= run.leagueAt && run.leagueAt)) return null;
   const lines = run.players.map((player, i) => {
     const championId = match.picks[i];
     const owned = player.champions.find(
@@ -450,7 +480,9 @@ export function checkEnd(run, now = Date.now()) {
   if (currentStageIndex(run) >= run.stages.length) {
     run.status = 'won';
     run.endedAt = now;
-  } else if (run.players.some((p) => !aliveChampions(p).length && !p.boxOffer && !p.freeBoxes.length && p.wallet < run.settings.boxCost)) {
+  } else if (run.players.some((p) => !aliveChampions(p).length
+    // Une fois la boutique fermée, plus rien ne peut ramener un champion.
+    && (run.leagueAt || (!p.boxOffer && !p.freeBoxes.length && p.wallet < run.settings.boxCost)))) {
     run.status = 'lost';
     run.endedAt = now;
   }
@@ -461,6 +493,9 @@ export function migrateRun(run) {
   // Les runs créées quand le prix était réglable passent au prix unique.
   run.settings.boxCost = BOX_COST;
   run.settings.queue ??= 'flex';
+  // Une run qui avait déjà battu un membre du Conseil ne repasse pas par la dernière boutique.
+  const arenaWins = run.stages.reduce((total, s) => total + (s.type === 'arena' ? s.wins : 0), 0);
+  run.leagueAt ??= run.wins > arenaWins ? run.activeAt : null;
   for (const p of run.players) {
     if (!Array.isArray(p.freeBoxes)) p.freeBoxes = Array(p.freeBoxes ?? 0).fill(null);
     p.boxRegion ??= null;

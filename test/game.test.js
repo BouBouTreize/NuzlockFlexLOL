@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canManage, seatOf, viewFor } from '../src/access.js';
 import { findSession, login, openSession, register } from '../src/auth.js';
-import { availableChampions, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, championPool, chooseRole, drawFromWishlist, replacePlayer, setAlternates, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
+import { availableChampions, confirmShop, ARENA_REGIONS, migrateRun, aliveChampions, applyMatch, buildStages, buyChampion, buyRegionBox, championPool, chooseRole, drawFromWishlist, replacePlayer, setAlternates, createRun, openBox, pickFromBox, pickStarter, spinRoulette } from '../src/game.js';
 import { scorePlayers } from '../src/performance.js';
 import { readMatch, syncRun } from '../src/sync.js';
 
@@ -88,9 +88,16 @@ test('défaite : seuls les champions joués meurent, même non autorisés', () =
   assert.ok(run.players[0].champions.find((c) => c.id === m.picks[0]).diedAt);
 });
 
+/** 8 arènes, la dernière boutique, puis les 5 combats de la Ligue. */
+function winEverything(run) {
+  for (let n = 0; n < 8; n++) applyMatch(run, match(run, true, n));
+  run.players.forEach((p, i) => { p.freeBoxes = []; confirmShop(run, i, 2008); });
+  for (let n = 8; n < 13; n++) applyMatch(run, match(run, true, n));
+}
+
 test('13 victoires remportent la Ligue', () => {
   const run = draftedRun();
-  for (let n = 0; n < 13; n++) applyMatch(run, match(run, true, n));
+  winEverything(run);
   assert.equal(run.status, 'won');
 });
 
@@ -244,8 +251,12 @@ test('fin d’arène : une lootbox gratuite par joueur, utilisée avant les Pok�
 
 test('pas de lootbox gratuite pendant la Ligue', () => {
   const run = draftedRun();
-  for (let n = 0; n < 13; n++) applyMatch(run, match(run, true, n));
-  assert.deepEqual(run.players[0].freeBoxes, run.stages.slice(0, 8).map((s) => s.region));
+  for (let n = 0; n < 8; n++) applyMatch(run, match(run, true, n));
+  const earned = run.stages.slice(0, 8).map((s) => s.region);
+  assert.deepEqual(run.players[0].freeBoxes, earned);
+  run.players.forEach((p, i) => { p.freeBoxes = []; confirmShop(run, i, 2008); });
+  for (let n = 8; n < 13; n++) applyMatch(run, match(run, true, n));
+  assert.ok(run.players.every((p) => !p.freeBoxes.length));
 });
 
 test('lootbox d’arène : uniquement la région, premier arrivé premier servi', () => {
@@ -484,4 +495,38 @@ test('duo : les deux doivent jouer ensemble, et sont comparés à toute l’équ
   await syncRun(run, riot, () => 4000);
   assert.deepEqual(run.players.map((p) => p.wallet), [30, 15]);
   assert.throws(() => createRun({ name: 'x', region: 'euw1', players, queue: 'flex' }, 0), /5 comptes/);
+});
+
+test('dernière boutique : achats puis confirmation de tous avant le Conseil', () => {
+  const run = draftedRun();
+  for (let n = 0; n < 8; n++) applyMatch(run, match(run, true, n));
+  assert.throws(() => confirmShop(run, 0), /lootbox/); // les lootbox offertes d'abord
+  run.players.forEach((p) => { p.freeBoxes = []; });
+  // Tant que tout le monde n'a pas confirmé, ni victoire ni défaite ne comptent.
+  assert.equal(applyMatch(run, match(run, true, 8)), null);
+  assert.equal(applyMatch(run, match(run, false, 9)), null);
+  assert.equal(run.wins, 8);
+  openBox(run, 0, ids);
+  assert.throws(() => confirmShop(run, 0), /lootbox/);
+  pickFromBox(run, 0, run.players[0].boxOffer[0]);
+  confirmShop(run, 0, 2500);
+  assert.throws(() => openBox(run, 0, ids), /déjà confirmé/);
+  for (let i = 1; i < 5; i++) confirmShop(run, i, 2500);
+  assert.equal(run.leagueAt, 2500);
+  assert.throws(() => openBox(run, 1, ids), /fermée/);
+  assert.throws(() => buyChampion(run, 1, 1, ids), /fermée/);
+  assert.equal(applyMatch(run, { ...match(run, true, 10), start: 2400 }), null); // lancée avant la fin des achats
+  assert.equal(applyMatch(run, match(run, true, 600)).result, 'win');
+  // Boutique fermée : un joueur sans champion met fin à la run, même riche.
+  run.players[2].champions.slice(1).forEach((c) => { c.diedAt = 2600; });
+  run.players[2].wallet = 500;
+  applyMatch(run, match(run, false, 700));
+  assert.equal(run.status, 'lost');
+});
+
+test('dernière boutique : une run déjà engagée contre le Conseil n’y repasse pas', () => {
+  const run = draftedRun();
+  run.wins = 9;
+  delete run.leagueAt;
+  assert.equal(migrateRun(run).leagueAt, run.activeAt);
 });

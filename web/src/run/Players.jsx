@@ -121,6 +121,9 @@ function Shop({ run, p, busy, act, setModal }) {
   const pick = async (championId) => {
     if (await act('boxpick', { championId })) setModal({ type: 'reveal', championId });
   };
+  const confirmShop = () => {
+    if (confirm('Confirmer tes achats ? Tu ne pourras plus rien acheter de la run.')) act('confirm');
+  };
   return (
     <div className="shop">
       {p.boxOffer ? <>
@@ -132,6 +135,8 @@ function Shop({ run, p, busy, act, setModal }) {
       </> : <button className="primary" disabled={p.wallet < cost || busy === 'box'} onClick={() => act('box')}>Ouvrir une lootbox <Price value={cost} /></button>}
       <button onClick={() => setModal({ type: 'regions' })}>Lootbox d’une région <Price value={run.regionCost} /></button>
       <button disabled={p.wallet < run.directCost} onClick={() => setModal({ type: 'catalog' })}>Champion au choix <Price value={run.directCost} /></button>
+      {run.shopping && <button className="primary" disabled={Boolean(p.boxOffer) || p.freeBoxes.length > 0 || busy === 'confirm'} onClick={confirmShop}>Confirmer mes achats</button>}
+      {run.shopping && (p.boxOffer || p.freeBoxes.length > 0) && <p className="muted">Ouvre toutes tes lootbox avant de confirmer.</p>}
     </div>
   );
 }
@@ -148,7 +153,9 @@ export function PlayerCard({ run, p, i, busy, act, setModal }) {
       {run.settings.mode === 'role' && <ChosenRole role={p.role} />}
       {mine ? <p className="wallet"><PokeDollar /> {p.wallet} <small>PokéDollars</small></p> : <p className="muted private">Bourse privée</p>}
       <div className="team">{alive.length ? tiles(alive) : <p className="warn">Plus de champion{mine && ' : ouvre une lootbox !'}</p>}</div>
-      {mine && run.status === 'active' && <Shop run={run} p={p} busy={busy} act={act} setModal={setModal} />}
+      {run.shopping && <p className={p.ready ? 'ok' : 'muted'}>{p.ready ? 'Achats confirmés' : 'Fait encore ses achats'}</p>}
+      {mine && run.status === 'active' && (run.leagueAt ? <p className="muted">Boutique fermée jusqu’à la fin de la run.</p>
+        : !(run.shopping && p.ready) && <Shop run={run} p={p} busy={busy} act={act} setModal={setModal} />)}
       {dead.length > 0 && <details><summary>Cimetière ({dead.length})</summary><div className="team">{tiles(dead)}</div></details>}
       {run.status === 'active' && <Replace run={run} p={p} i={i} busy={busy} act={act} />}
     </article>
