@@ -79,7 +79,7 @@ export default function Home() {
               : 'En option : le meilleur joueur gagne 30 PokéDollars et le moins bon 15. En cas de défaite, le meilleur reçoit 10 PokéDollars.'} La note tient compte de la lane, des dégâts, des kills, des assists et des morts.</dd>
           <dt className="bad">Défaite</dt><dd>{solo ? 'Le champion joué meurt pour de bon.' : duo ? 'Les deux champions joués meurent pour de bon.' : 'Les cinq champions joués meurent pour de bon.'}</dd>
           <dt>Lootbox</dt><dd>20 PokéDollars : trois champions jamais obtenus{!solo && ' par l’équipe'}, tu en gardes un.</dd>
-          <dt>Arènes</dt><dd>Leur ordre est tiré au hasard à chaque run.</dd>
+          <dt>Arènes et Conseil</dt><dd>À chaque run, 12 régions sont mélangées : 8 deviennent des arènes et les 4 autres forment le Conseil des 4.</dd>
           <dt>Fin d’arène</dt><dd>Une lootbox gratuite{!solo && ' pour chacun'}, avec uniquement des champions de la région conquise.</dd>
           <dt>Lootbox d’une région</dt><dd>Trois champions de la région de ton choix, pour 1,5 fois le prix d’une lootbox.</dd>
           <dt>Champion au choix</dt><dd>Celui que tu veux, pour 2,5 fois le prix d’une lootbox.</dd>

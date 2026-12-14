@@ -5,7 +5,6 @@ export const MAX_RIOT_ACCOUNTS = 3;
 export const REGION_NAMES = {
   demacia: 'Demacia', bilgewater: 'Bilgewater', piltover: 'Piltover', ionia: 'Ionia',
   zaun: 'Zaun', 'mount-targon': 'Targon', freljord: 'Freljord', noxus: 'Noxus',
-  // Sans arène : ces régions ne servent qu'aux lootbox achetées.
   shurima: 'Shurima', 'shadow-isles': 'Îles Obscures', void: 'Néant', ixtal: 'Ixtal', 'bandle-city': 'Bandle',
   // Tous les champions sans région attitrée.
   runeterra: 'Runeterra',

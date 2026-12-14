@@ -64,7 +64,7 @@ Sur Vercel, les parties ne sont recherchées que lorsqu’une page de run est ou
 ## Règles
 
 - 5 comptes Riot par run. Chaque joueur fait 3 fois une roulette de 5 champions et en garde un à chaque fois. Une fois, à la place de sa première ou de sa deuxième roulette, il peut désigner 3 champions et en recevoir un au hasard : il n’a alors que 2 starters.
-- 8 arènes, dans un ordre tiré au hasard à chaque run, puis la Ligue (Conseil des 4 et Maître, ordre fixe). Le nombre de victoires par arène est réglable.
+- 8 arènes puis la Ligue (Conseil des 4 et Maître). À chaque run, 12 régions sont mélangées : 8 deviennent des arènes, les 4 autres forment le Conseil. Le nombre de victoires par arène est réglable ; le Conseil et le Maître se jouent en une victoire.
 - Difficulté au choix à la création. **Facile** : avant sa draft, chacun choisit un rôle différent et n’obtient que des champions de ce rôle (liste dans `src/roles.json`) ; le rôle joué en partie n’est pas contrôlé. **Normal** : tous les champions, chacun joue le rôle qu’il veut. **Difficile** : un rôle (Top, Jungle, Mid, ADC, Support) est tiré au hasard pour chaque joueur, puis retiré après chaque partie jouée à 5. Avec un mauvais rôle, ou si la partie est lancée avant le tirage, la victoire est annulée. Le rôle joué est celui que Riot détecte.
 - En équipe, seules les parties Flex classées jouées par les 5 dans la même équipe comptent. Les remakes sont ignorés.
 - En solo et en duo, le type de partie est choisi à la création : classée Solo/Duo ou draft normale. Seules les parties de cette file comptent, et en duo les deux joueurs doivent être dans la même équipe. Les règles sont les mêmes ; avec le bonus de performance, chacun est comparé aux 5 joueurs de son équipe.

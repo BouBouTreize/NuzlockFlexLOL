@@ -22,35 +22,36 @@ export const DEFEAT_BEST_FACTOR = 0.5;
 /** Postes au sens de match-v5 (teamPosition). */
 export const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 
-// Chaque région garde son badge ; seul l'ordre des arènes change d'une run à l'autre.
-const ARENAS = [
-  { region: 'demacia', name: 'Arène de Demacia', badge: 'Badge Roche' },
-  { region: 'bilgewater', name: 'Arène de Bilgewater', badge: 'Badge Cascade' },
-  { region: 'piltover', name: 'Arène de Piltover', badge: 'Badge Foudre' },
-  { region: 'ionia', name: 'Arène d’Ionia', badge: 'Badge Prisme' },
-  { region: 'zaun', name: 'Arène de Zaun', badge: 'Badge Âme' },
-  { region: 'mount-targon', name: 'Arène de Targon', badge: 'Badge Marais' },
-  { region: 'freljord', name: 'Arène de Freljord', badge: 'Badge Volcan' },
-  { region: 'noxus', name: 'Arène de Noxus', badge: 'Badge Terre' },
+// Chaque région garde son badge. À chaque run, le tirage décide lesquelles sont des arènes et lesquelles
+// forment le Conseil des 4.
+const TERRITORIES = [
+  { region: 'demacia', arena: 'Arène de Demacia', council: 'Demacia', badge: 'Badge Égide' },
+  { region: 'bilgewater', arena: 'Arène de Bilgewater', council: 'Bilgewater', badge: 'Badge Marée' },
+  { region: 'piltover', arena: 'Arène de Piltover', council: 'Piltover', badge: 'Badge Rouage' },
+  { region: 'ionia', arena: 'Arène d’Ionia', council: 'Ionia', badge: 'Badge Lotus' },
+  { region: 'zaun', arena: 'Arène de Zaun', council: 'Zaun', badge: 'Badge Alambic' },
+  { region: 'mount-targon', arena: 'Arène de Targon', council: 'Targon', badge: 'Badge Astral' },
+  { region: 'freljord', arena: 'Arène de Freljord', council: 'Freljord', badge: 'Badge Givre' },
+  { region: 'noxus', arena: 'Arène de Noxus', council: 'Noxus', badge: 'Badge Conquête' },
+  { region: 'shurima', arena: 'Arène de Shurima', council: 'Shurima', badge: 'Badge Soleil' },
+  { region: 'shadow-isles', arena: 'Arène des Îles Obscures', council: 'Les Îles Obscures', badge: 'Badge Brume' },
+  { region: 'ixtal', arena: 'Arène d’Ixtal', council: 'Ixtal', badge: 'Badge Liane' },
+  { region: 'void', arena: 'Arène du Néant', council: 'Le Néant', badge: 'Badge Abîme' },
 ];
 
-/** Régions (au sens de l'univers LoL) qui ont une arène. */
-export const ARENA_REGIONS = ARENAS.map((a) => a.region);
+const ARENA_COUNT = 8;
 
-const LEAGUE = [
-  'Conseil des 4 : Shurima',
-  'Conseil des 4 : Les Îles Obscures',
-  'Conseil des 4 : Ixtal',
-  'Conseil des 4 : Le Néant',
-  'Maître de la Ligue',
-];
+/** Régions (au sens de l'univers LoL) qui peuvent accueillir une arène ou un membre du Conseil. */
+export const ARENA_REGIONS = TERRITORIES.map((t) => t.region);
 
 export class GameError extends Error {}
 
 export function buildStages(winsPerArena, rng = randomInt) {
+  const order = draw(TERRITORIES, TERRITORIES.length, rng);
   return [
-    ...draw(ARENAS, ARENAS.length, rng).map((arena) => ({ ...arena, wins: winsPerArena, type: 'arena' })),
-    ...LEAGUE.map((name) => ({ name, badge: null, wins: 1, type: 'league' })),
+    ...order.slice(0, ARENA_COUNT).map((t) => ({ region: t.region, name: t.arena, badge: t.badge, wins: winsPerArena, type: 'arena' })),
+    ...order.slice(ARENA_COUNT).map((t) => ({ region: t.region, name: `Conseil des 4 : ${t.council}`, badge: null, wins: 1, type: 'league' })),
+    { name: 'Maître de la Ligue', badge: null, wins: 1, type: 'league' },
   ];
 }
 
@@ -464,9 +465,11 @@ export function migrateRun(run) {
     if (!Array.isArray(p.freeBoxes)) p.freeBoxes = Array(p.freeBoxes ?? 0).fill(null);
     p.boxRegion ??= null;
   }
-  // Les runs déjà commencées gardent leur ordre d'arènes.
+  // Les runs déjà commencées gardent leurs étapes ; seuls les noms de badges suivent.
   for (const stage of run.stages) {
-    if (stage.type === 'arena') stage.region ??= ARENAS.find((a) => a.name === stage.name)?.region;
+    if (stage.type !== 'arena') continue;
+    stage.region ??= TERRITORIES.find((t) => t.arena === stage.name)?.region;
+    stage.badge = TERRITORIES.find((t) => t.region === stage.region)?.badge ?? stage.badge;
   }
   return run;
 }

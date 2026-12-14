@@ -273,19 +273,23 @@ test('les anciennes lootbox gratuites sont conservées', () => {
   assert.deepEqual(migrateRun(run).players[0].freeBoxes, [null, null]);
 });
 
-test('ordre des arènes aléatoire, Ligue fixe, anciennes runs inchangées', () => {
-  const orders = new Set();
+test('arènes et Conseil tirés parmi les 12 régions, anciennes runs inchangées', () => {
+  const councils = new Set();
   for (let i = 0; i < 20; i++) {
-    const stages = buildStages(1);
-    assert.deepEqual(stages.slice(0, 8).map((s) => s.region).sort(), [...ARENA_REGIONS].sort());
+    const stages = buildStages(3);
+    assert.deepEqual(stages.slice(0, 12).map((s) => s.region).sort(), [...ARENA_REGIONS].sort());
+    assert.deepEqual(stages.map((s) => s.wins), [...Array(8).fill(3), ...Array(5).fill(1)]);
+    assert.ok(stages.slice(8, 12).every((s) => s.type === 'league' && s.name.startsWith('Conseil des 4 : ')));
     assert.equal(stages.at(-1).name, 'Maître de la Ligue');
-    orders.add(stages.map((s) => s.name).join());
+    councils.add(stages.slice(8, 12).map((s) => s.region).sort().join());
   }
-  assert.ok(orders.size > 1);
+  assert.ok(councils.size > 1);
   const old = newRun();
   old.stages = buildStages(1, () => 0);
-  old.stages.forEach((s) => { delete s.region; });
-  assert.deepEqual(migrateRun(old).stages.slice(0, 8).map((s) => s.region), ARENA_REGIONS);
+  old.stages.forEach((s) => { delete s.region; s.badge &&= 'ancien'; });
+  const stages = migrateRun(old).stages.slice(0, 8);
+  assert.deepEqual(stages.map((s) => s.region), ARENA_REGIONS.slice(0, 8));
+  assert.equal(stages[6].badge, 'Badge Givre');
 });
 
 test('mode difficile : rôles tirés, vérifiés puis retirés', () => {
